@@ -11,6 +11,7 @@
 
 import { logger } from '../shared/defaults.js';
 import { t } from '../shared/i18n.js';
+import { createSvgIcon, setIconAndText } from '../shared/icons.js';
 import { sanitizeHttpsUrl, stripLeadingRedundantTimestamp } from '../shared/timestamp-parser.js';
 
 const ROOT_ID = 'chronochat-root';
@@ -189,9 +190,6 @@ function buildStylesheet() {
       padding: 12px 20px;
       border-radius: var(--cc-radius, 14px);
     }
-    .cc-stage[data-mode="spotlight"] .cc-card-header {
-      justify-content: center;
-    }
 
     /* Card Header */
     .cc-card-header {
@@ -199,7 +197,7 @@ function buildStylesheet() {
       align-items: center;
       gap: 6px;
       margin-bottom: 5px;
-      flex-wrap: wrap;
+      flex-wrap: nowrap;
       min-width: 0;
     }
 
@@ -248,23 +246,23 @@ function buildStylesheet() {
     .cc-author {
       font-weight: 700;
       font-size: 0.92em;
-      max-width: min(150px, 44%);
+      flex: 1;
+      min-width: 0;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
       opacity: 0.95;
+      text-align: left;
     }
 
     .cc-meta-right {
       margin-left: auto;
       display: inline-flex;
       align-items: center;
-      gap: 6px;
+      gap: 5px;
       font-size: 0.85em;
-      opacity: 0.9;
-    }
-    .cc-stage[data-mode="spotlight"] .cc-meta-right {
-      margin-left: 8px;
+      opacity: 0.94;
+      flex-shrink: 0;
     }
 
     .cc-badge-pill {
@@ -276,6 +274,33 @@ function buildStylesheet() {
       background: rgba(255, 255, 255, 0.1);
       font-size: 0.82em;
       font-weight: 600;
+      flex-shrink: 0;
+    }
+
+    .cc-like-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.08);
+      color: inherit;
+      font: inherit;
+      font-size: 0.82em;
+      font-weight: 600;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+    }
+    .cc-like-btn:hover {
+      border-color: var(--cc-accent, #ff3b5c);
+      background: color-mix(in srgb, var(--cc-accent, #ff3b5c) 14%, transparent);
+    }
+    .cc-like-btn.cc-liked {
+      border-color: var(--cc-accent, #ff3b5c);
+      background: color-mix(in srgb, var(--cc-accent, #ff3b5c) 22%, transparent);
+      color: var(--cc-accent, #ff3b5c);
     }
 
     .cc-badge-hype {
@@ -312,6 +337,7 @@ function buildStylesheet() {
       display: flex;
       align-items: center;
       justify-content: center;
+      gap: 5px;
       pointer-events: none;
       font-size: 0.86em;
       font-weight: 600;
@@ -323,7 +349,7 @@ function buildStylesheet() {
       opacity: 0;
     }
 
-    /* Hover-to-Freeze timer bar */
+    /* Hover-to-Freeze & inline action footer (non-overlapping flexbox) */
     .cc-freeze-bar {
       position: absolute;
       left: 0;
@@ -344,21 +370,84 @@ function buildStylesheet() {
       width: 100%;
       transform-origin: left center;
     }
+    .cc-card-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      max-height: 0;
+      opacity: 0;
+      margin-top: 0;
+      overflow: hidden;
+      pointer-events: none;
+      transition: max-height 150ms ease, opacity 150ms ease, margin-top 150ms ease;
+    }
+    .cc-card:hover .cc-card-actions,
+    .cc-card.cc-frozen .cc-card-actions,
+    .cc-card:focus-within .cc-card-actions {
+      max-height: 28px;
+      opacity: 1;
+      margin-top: 6px;
+      pointer-events: auto;
+    }
     .cc-freeze-pill {
-      position: absolute;
-      top: 6px;
-      right: 8px;
+      display: none;
+      align-items: center;
+      gap: 4px;
       font-size: 10px;
       font-weight: 700;
-      padding: 1px 6px;
+      padding: 2px 7px;
       border-radius: 999px;
-      background: rgba(0, 0, 0, 0.65);
-      color: #ffffff;
-      opacity: 0;
+      background: rgba(0, 0, 0, 0.55);
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      color: #eef2f8;
       pointer-events: none;
-      transition: opacity 140ms ease;
+      flex-shrink: 0;
     }
     .cc-card.cc-frozen .cc-freeze-pill {
+      display: inline-flex;
+    }
+    .cc-card-action-group {
+      margin-left: auto;
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      flex-shrink: 0;
+    }
+    .cc-card-action-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      height: 22px;
+      padding: 0 7px;
+      border: 1px solid rgba(255, 255, 255, 0.16);
+      border-radius: 999px;
+      background: rgba(13, 17, 26, 0.78);
+      color: #eef2f8;
+      font-family: inherit;
+      font-size: 10.5px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
+    }
+    .cc-card-action-btn:hover {
+      border-color: var(--cc-accent, #ff3b5c);
+      background: var(--cc-accent, #ff3b5c);
+      color: #ffffff;
+    }
+    .cc-dm-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      max-width: 0;
+      opacity: 0;
+      overflow: hidden;
+      transition: max-width 150ms ease, opacity 150ms ease;
+    }
+    .cc-danmaku-item:hover .cc-dm-actions,
+    .cc-danmaku-item:focus-within .cc-dm-actions {
+      max-width: 90px;
       opacity: 1;
     }
 
@@ -377,7 +466,7 @@ function buildStylesheet() {
       align-items: center;
       gap: 7px;
       white-space: nowrap;
-      max-width: 72vw;
+      max-width: none;
       padding: 6px 12px;
       border-radius: 999px;
       background: var(--cc-bg, rgba(15, 18, 29, 0.72));
@@ -395,9 +484,8 @@ function buildStylesheet() {
       box-shadow: 0 0 14px rgba(250, 204, 21, 0.35);
     }
     .cc-danmaku-text {
-      overflow: hidden;
-      text-overflow: ellipsis;
-      max-width: 420px;
+      white-space: nowrap;
+      max-width: none;
     }
     .cc-danmaku-item.cc-spoiler .cc-danmaku-text {
       filter: blur(5px);
@@ -466,6 +554,10 @@ function buildStylesheet() {
       gap: 8px;
     }
     .cc-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
       border: 1px solid rgba(255, 255, 255, 0.2);
       background: rgba(255, 255, 255, 0.08);
       color: var(--cc-text, #f8fafc);
@@ -509,11 +601,24 @@ export class OverlayUI {
    * @param {object} options.settings
    * @param {(partial: object) => void} options.onSaveSettings
    */
-  constructor({ playerEl, videoEl, settings, onSaveSettings }) {
+  constructor({
+    playerEl,
+    videoEl,
+    settings,
+    onSaveSettings,
+    onCaptureScreenshot,
+    onToggleLike,
+    onOpenComment,
+    onDemoAction
+  }) {
     this.playerEl = playerEl;
     this.videoEl = videoEl;
     this.settings = settings;
     this.onSaveSettings = onSaveSettings;
+    this.onCaptureScreenshot = onCaptureScreenshot;
+    this.onToggleLike = onToggleLike;
+    this.onOpenComment = onOpenComment;
+    this.onDemoAction = onDemoAction;
 
     this.destroyed = false;
     this.isVideoPaused = Boolean(videoEl?.paused);
@@ -522,6 +627,8 @@ export class OverlayUI {
 
     /** @type {Map<string, { el: HTMLElement, entry: object, remainingMs: number, totalMs: number, lastTickAt: number, frozen: boolean, timerId: number | null, animation?: Animation, laneIndex?: number }>} */
     this.activeItems = new Map();
+    this.lastShownEntry = null;
+    this.lastShownAt = 0;
     this.danmakuLaneFreeAt = [];
     this.audioCtx = null;
     this._dragAbort = null;
@@ -813,6 +920,9 @@ export class OverlayUI {
   showEntry(entry, durationMs, meta = {}) {
     if (this.destroyed || !this.settings.enabled) return;
 
+    this.lastShownEntry = entry;
+    this.lastShownAt = Date.now();
+
     const mode = this.settings.displayMode || 'stack';
     const isHype = Boolean(meta.isHype);
 
@@ -874,7 +984,6 @@ export class OverlayUI {
     const header = document.createElement('div');
     header.className = 'cc-card-header';
 
-    // Avatar
     if (s.showAvatar) {
       const safeAvatar = sanitizeHttpsUrl(entry.avatarUrl);
       if (safeAvatar) {
@@ -890,7 +999,6 @@ export class OverlayUI {
       }
     }
 
-    // Timestamp badge
     if (s.showTimestampBadge) {
       const tsBtn = document.createElement('button');
       tsBtn.type = 'button';
@@ -905,7 +1013,6 @@ export class OverlayUI {
       header.appendChild(tsBtn);
     }
 
-    // Author
     if (s.showAuthor) {
       const authorEl = document.createElement('span');
       authorEl.className = 'cc-author';
@@ -913,14 +1020,13 @@ export class OverlayUI {
       header.appendChild(authorEl);
     }
 
-    // Right badges (pinned, creator heart, likes, hype)
     const metaRight = document.createElement('div');
     metaRight.className = 'cc-meta-right';
 
     if (s.showPinnedBadge && entry.isPinned) {
       const pin = document.createElement('span');
       pin.className = 'cc-badge-pill';
-      pin.textContent = `📌 ${t('pinnedBadge', {}, s.language)}`;
+      setIconAndText(pin, 'pin', t('pinnedBadge', {}, s.language), { size: 12 });
       metaRight.appendChild(pin);
     }
 
@@ -928,22 +1034,21 @@ export class OverlayUI {
       const heart = document.createElement('span');
       heart.className = 'cc-badge-pill';
       heart.title = t('creatorHeartTooltip', {}, s.language);
-      heart.textContent = '❤️';
+      heart.style.color = '#ff3b5c';
+      const heartSvg = createSvgIcon('heart', { size: 12 });
+      if (heartSvg) heart.appendChild(heartSvg);
       metaRight.appendChild(heart);
     }
 
     if (isHype) {
       const hypeBadge = document.createElement('span');
       hypeBadge.className = 'cc-badge-pill cc-badge-hype';
-      hypeBadge.textContent = '🔥 Hype';
+      setIconAndText(hypeBadge, 'flame', 'Hype', { size: 12 });
       metaRight.appendChild(hypeBadge);
     }
 
-    if (s.showLikes && entry.likes > 0) {
-      const likes = document.createElement('span');
-      likes.className = 'cc-badge-pill';
-      likes.textContent = `👍 ${entry.likesFormatted || entry.likes}`;
-      metaRight.appendChild(likes);
+    if (s.showLikes) {
+      metaRight.appendChild(this._createLikeButton(entry, s.language));
     }
 
     if (metaRight.childElementCount > 0) {
@@ -952,7 +1057,6 @@ export class OverlayUI {
 
     card.appendChild(header);
 
-    // Body + Anti-Spoiler wrapper
     const bodyWrap = document.createElement('div');
     bodyWrap.className = 'cc-body-wrap';
 
@@ -968,17 +1072,62 @@ export class OverlayUI {
       bodyWrap.classList.add('cc-spoiler');
       const spoilerTag = document.createElement('span');
       spoilerTag.className = 'cc-spoiler-tag';
-      spoilerTag.textContent = `🛡️ ${t('spoilerHiddenText', {}, s.language)}`;
+      setIconAndText(spoilerTag, 'shield', t('spoilerHiddenText', {}, s.language), { size: 13 });
       bodyWrap.appendChild(spoilerTag);
     }
 
     card.appendChild(bodyWrap);
 
-    // Hover-to-freeze progress & pause indicator
+    const actionsBar = document.createElement('div');
+    actionsBar.className = 'cc-card-actions';
+
     const freezePill = document.createElement('span');
     freezePill.className = 'cc-freeze-pill';
-    freezePill.textContent = '⏸';
-    card.appendChild(freezePill);
+    setIconAndText(freezePill, 'pause', t('pausedHoverBadge', {}, s.language), { size: 10 });
+    actionsBar.appendChild(freezePill);
+
+    const actionGroup = document.createElement('div');
+    actionGroup.className = 'cc-card-action-group';
+
+    const openBtn = document.createElement('button');
+    openBtn.type = 'button';
+    openBtn.className = 'cc-card-action-btn';
+    openBtn.title = t('openCommentBtn', {}, s.language);
+    openBtn.setAttribute('aria-label', openBtn.title);
+    const replySvg = createSvgIcon('reply', { size: 12 });
+    if (replySvg) openBtn.appendChild(replySvg);
+    const openLabel = document.createElement('span');
+    openLabel.textContent = t('openCommentBtn', {}, s.language);
+    openBtn.appendChild(openLabel);
+    openBtn.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+    openBtn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      ev.preventDefault();
+      this.onOpenComment?.(entry, { reply: true });
+    });
+    actionGroup.appendChild(openBtn);
+
+    if (s.screenshotEnabled !== false) {
+      const shotBtn = document.createElement('button');
+      shotBtn.type = 'button';
+      shotBtn.className = 'cc-card-action-btn cc-shot-btn';
+      shotBtn.title = t('screenshotBtnTooltip', {}, s.language);
+      shotBtn.setAttribute('aria-label', shotBtn.title);
+      const camSvg = createSvgIcon('camera', { size: 12 });
+      if (camSvg) shotBtn.appendChild(camSvg);
+      shotBtn.addEventListener('pointerdown', (ev) => {
+        ev.stopPropagation();
+      });
+      shotBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        ev.preventDefault();
+        this.onCaptureScreenshot?.(entry);
+      });
+      actionGroup.appendChild(shotBtn);
+    }
+
+    actionsBar.appendChild(actionGroup);
+    card.appendChild(actionsBar);
 
     const freezeBar = document.createElement('div');
     freezeBar.className = 'cc-freeze-bar';
@@ -988,6 +1137,41 @@ export class OverlayUI {
     card.appendChild(freezeBar);
 
     return card;
+  }
+
+  _createLikeButton(entry, lang) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'cc-like-btn';
+    btn.dataset.commentId = entry.commentId || entry.id || '';
+    this._renderLikeButtonState(btn, entry, lang);
+    btn.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      ev.preventDefault();
+      this.onToggleLike?.(entry);
+    });
+    return btn;
+  }
+
+  _renderLikeButtonState(btn, entry, lang) {
+    const liked = Boolean(entry.isLiked);
+    btn.classList.toggle('cc-liked', liked);
+    const label = liked ? t('unlikeBtnTooltip', {}, lang) : t('likeBtnTooltip', {}, lang);
+    btn.title = label;
+    btn.setAttribute('aria-label', label);
+    btn.setAttribute('aria-pressed', liked ? 'true' : 'false');
+    const countText = Number(entry.likes) > 0 ? String(entry.likesFormatted || entry.likes) : '';
+    setIconAndText(btn, 'thumbsUp', countText, { size: 12 });
+  }
+
+  syncCommentLikeState(commentId, state) {
+    if (this.destroyed || !commentId || !this.shadow) return;
+    const lang = this.settings.language || 'pt-BR';
+    for (const btn of this.shadow.querySelectorAll('.cc-like-btn')) {
+      if (btn.dataset.commentId !== commentId) continue;
+      this._renderLikeButtonState(btn, state, lang);
+    }
   }
 
   /**
@@ -1043,11 +1227,18 @@ export class OverlayUI {
 
     itemEl.style.top = `${DANMAKU_TOP_MARGIN + chosenLane * DANMAKU_LANE_HEIGHT}px`;
 
-    if (this.settings.showTimestampBadge) {
-      const ts = document.createElement('span');
-      ts.className = 'cc-ts-badge';
-      ts.textContent = entry.timestampFormatted || '0:00';
-      itemEl.appendChild(ts);
+    if (this.settings.showTimestampBadge !== false) {
+      const tsBtn = document.createElement('button');
+      tsBtn.type = 'button';
+      tsBtn.className = 'cc-ts-badge';
+      tsBtn.textContent = entry.timestampFormatted || '0:00';
+      tsBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        if (this.videoEl && Number.isFinite(entry.timestampSec)) {
+          this.videoEl.currentTime = entry.timestampSec;
+        }
+      });
+      itemEl.appendChild(tsBtn);
     }
     if (this.settings.showAuthor) {
       const auth = document.createElement('strong');
@@ -1061,12 +1252,43 @@ export class OverlayUI {
       : (entry.lineText || entry.text || '');
     itemEl.appendChild(textSpan);
 
-    if (this.settings.showLikes && entry.likes > 0) {
-      const likes = document.createElement('span');
-      likes.className = 'cc-badge-pill';
-      likes.textContent = `👍 ${entry.likesFormatted || entry.likes}`;
-      itemEl.appendChild(likes);
+    if (this.settings.showLikes) {
+      itemEl.appendChild(this._createLikeButton(entry, this.settings.language));
     }
+
+    const dmActions = document.createElement('span');
+    dmActions.className = 'cc-dm-actions';
+
+    const dmOpenBtn = document.createElement('button');
+    dmOpenBtn.type = 'button';
+    dmOpenBtn.className = 'cc-card-action-btn';
+    dmOpenBtn.title = t('openCommentBtn', {}, this.settings.language);
+    dmOpenBtn.setAttribute('aria-label', dmOpenBtn.title);
+    const dmReplySvg = createSvgIcon('reply', { size: 11 });
+    if (dmReplySvg) dmOpenBtn.appendChild(dmReplySvg);
+    dmOpenBtn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      ev.preventDefault();
+      this.onOpenComment?.(entry, { reply: true });
+    });
+    dmActions.appendChild(dmOpenBtn);
+
+    if (this.settings.screenshotEnabled !== false) {
+      const dmShotBtn = document.createElement('button');
+      dmShotBtn.type = 'button';
+      dmShotBtn.className = 'cc-card-action-btn';
+      dmShotBtn.title = t('screenshotBtnTooltip', {}, this.settings.language);
+      dmShotBtn.setAttribute('aria-label', dmShotBtn.title);
+      const dmCamSvg = createSvgIcon('camera', { size: 11 });
+      if (dmCamSvg) dmShotBtn.appendChild(dmCamSvg);
+      dmShotBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        ev.preventDefault();
+        this.onCaptureScreenshot?.(entry);
+      });
+      dmActions.appendChild(dmShotBtn);
+    }
+    itemEl.appendChild(dmActions);
 
     this.danmakuLayerEl.appendChild(itemEl);
 
@@ -1160,7 +1382,10 @@ export class OverlayUI {
     if (mode === 'pill' || mode === 'stack') {
       card.addEventListener('pointerdown', (downEv) => {
         if (downEv.button !== 0) return;
-        if (downEv.target instanceof HTMLElement && downEv.target.closest('.cc-ts-badge')) {
+        if (
+          downEv.target instanceof HTMLElement &&
+          downEv.target.closest('.cc-ts-badge, .cc-like-btn, .cc-card-action-btn, .cc-card-actions')
+        ) {
           return;
         }
 
@@ -1202,7 +1427,7 @@ export class OverlayUI {
           this.stageEl.style.bottom = 'auto';
           this.stageEl.style.transform = 'none';
 
-          this.dragHudEl.textContent = `X: ${xPct.toFixed(1)}% • Y: ${yPct.toFixed(1)}%`;
+          this.dragHudEl.textContent = `X: ${xPct.toFixed(1)}% | Y: ${yPct.toFixed(1)}%`;
         };
 
         const onUp = () => {
@@ -1317,6 +1542,11 @@ export class OverlayUI {
     }
 
     if (action === 'scroll-to-comment') {
+      const isDemo = Boolean(entry?.isDemo) || String(entry?.commentId || entry?.id || '').startsWith('demo_');
+      if (isDemo) {
+        this.onDemoAction?.(entry);
+        return;
+      }
       const scrollTarget = () => {
         const commentsSection =
           document.querySelector('ytd-comments#comments') ||
@@ -1362,28 +1592,66 @@ export class OverlayUI {
     });
 
     const author = document.createElement('strong');
+    author.className = 'cc-author';
     author.textContent = entry.author || 'Anonymous';
 
-    const likes = document.createElement('span');
-    likes.className = 'cc-meta-right';
-    likes.textContent = entry.likes > 0 ? `👍 ${entry.likesFormatted || entry.likes}` : '';
+    const metaRight = document.createElement('span');
+    metaRight.className = 'cc-meta-right';
+    metaRight.appendChild(this._createLikeButton(entry, this.settings.language));
 
     titleRow.appendChild(tsBtn);
     titleRow.appendChild(author);
-    titleRow.appendChild(likes);
+    titleRow.appendChild(metaRight);
+
+    const rawFullText = entry.fullText || entry.text || '';
+    const displayFullText =
+      this.settings.stripLeadingTimestamp !== false
+        ? stripLeadingRedundantTimestamp(rawFullText, entry.timestampSec) || rawFullText
+        : rawFullText;
 
     const body = document.createElement('p');
     body.className = 'cc-popover-fulltext';
-    body.textContent = entry.fullText || entry.text || '';
+    body.textContent = displayFullText;
 
+    const lang = this.settings.language || 'pt-BR';
     const actions = document.createElement('div');
     actions.className = 'cc-popover-actions';
+
+    const copyBtn = document.createElement('button');
+    copyBtn.type = 'button';
+    copyBtn.className = 'cc-btn';
+    setIconAndText(copyBtn, 'copy', t('copyTextBtn', {}, lang), { size: 12 });
+    let copyResetTimer = null;
+    copyBtn.addEventListener('click', () => {
+      navigator.clipboard?.writeText(displayFullText).then(() => {
+        setIconAndText(copyBtn, 'check', t('copiedNotice', {}, lang), { size: 12 });
+        clearTimeout(copyResetTimer);
+        copyResetTimer = setTimeout(() => {
+          setIconAndText(copyBtn, 'copy', t('copyTextBtn', {}, lang), { size: 12 });
+        }, 1600);
+      }).catch(() => {});
+    });
+    actions.appendChild(copyBtn);
+
+    if (this.settings.screenshotEnabled !== false && typeof this.onCaptureScreenshot === 'function') {
+      const shotBtn = document.createElement('button');
+      shotBtn.type = 'button';
+      shotBtn.className = 'cc-btn';
+      setIconAndText(shotBtn, 'camera', t('capturePrintBtn', {}, lang), { size: 12 });
+      shotBtn.addEventListener('click', () => {
+        clearTimeout(copyResetTimer);
+        backdrop.remove();
+        this.onCaptureScreenshot(entry);
+      });
+      actions.appendChild(shotBtn);
+    }
 
     const jumpBtn = document.createElement('button');
     jumpBtn.type = 'button';
     jumpBtn.className = 'cc-btn cc-btn-accent';
-    jumpBtn.textContent = `${entry.timestampFormatted || '0:00'} ▶`;
+    setIconAndText(jumpBtn, 'play', entry.timestampFormatted || '0:00', { size: 12 });
     jumpBtn.addEventListener('click', () => {
+      clearTimeout(copyResetTimer);
       if (this.videoEl && Number.isFinite(entry.timestampSec)) {
         this.videoEl.currentTime = entry.timestampSec;
       }
@@ -1393,8 +1661,24 @@ export class OverlayUI {
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
     closeBtn.className = 'cc-btn';
-    closeBtn.textContent = '×';
-    closeBtn.addEventListener('click', () => backdrop.remove());
+    closeBtn.setAttribute('aria-label', 'Close');
+    const closeSvg = createSvgIcon('close', { size: 14 });
+    if (closeSvg) closeBtn.appendChild(closeSvg);
+    closeBtn.addEventListener('click', () => {
+      clearTimeout(copyResetTimer);
+      backdrop.remove();
+    });
+
+    const openBtn = document.createElement('button');
+    openBtn.type = 'button';
+    openBtn.className = 'cc-btn';
+    setIconAndText(openBtn, 'reply', t('openCommentBtn', {}, lang), { size: 12 });
+    openBtn.addEventListener('click', () => {
+      clearTimeout(copyResetTimer);
+      backdrop.remove();
+      this.onOpenComment?.(entry, { reply: true });
+    });
+    actions.appendChild(openBtn);
 
     actions.appendChild(jumpBtn);
     actions.appendChild(closeBtn);
@@ -1410,6 +1694,22 @@ export class OverlayUI {
 
     this.viewportEl.appendChild(backdrop);
     logger.debug('overlay', `Opened expanded comment popover for ${entry.id}`);
+  }
+
+  /**
+   * Returns the latest visible entry, or the last entry shown within 10s.
+   * @returns {object | null}
+   */
+  getCaptureTargetEntry() {
+    if (this.activeItems.size > 0) {
+      const records = Array.from(this.activeItems.values());
+      const latest = records[records.length - 1];
+      if (latest?.entry) return latest.entry;
+    }
+    if (this.lastShownEntry && Date.now() - this.lastShownAt <= 10000) {
+      return this.lastShownEntry;
+    }
+    return null;
   }
 
   /**

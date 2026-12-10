@@ -8,19 +8,18 @@
 </head>
 <body>
   <main class="popup-root">
-    <!-- Header -->
     <header class="popup-header">
       <div class="brand">
         <img src="../../assets/icons/icon48.png" alt="" class="brand-icon" width="26" height="26">
         <div>
           <h1 class="brand-title">ChronoChat</h1>
-          <p id="app-tagline" class="brand-tagline">Comentários sincronizados</p>
+          <p id="app-tagline" class="brand-tagline">Comentários sincronizados ao tempo real do vídeo</p>
         </div>
       </div>
       <div class="header-actions">
         <div class="lang-pills" role="group" aria-label="Language">
-          <button type="button" id="btn-lang-pt" class="lang-btn" data-lang="pt-BR" title="Português (Brasil)">🇧🇷</button>
-          <button type="button" id="btn-lang-en" class="lang-btn" data-lang="en" title="English">🇺🇸</button>
+          <button type="button" id="btn-lang-pt" class="lang-btn" data-lang="pt-BR" title="Português (Brasil)">PT</button>
+          <button type="button" id="btn-lang-en" class="lang-btn" data-lang="en" title="English">EN</button>
         </div>
         <label class="switch" title="On / Off">
           <input type="checkbox" id="toggle-enabled">
@@ -29,14 +28,18 @@
       </div>
     </header>
 
-    <!-- Live Status Card -->
     <section class="card status-card" aria-live="polite">
       <div class="status-top">
         <div class="status-row">
           <span id="status-dot" class="status-dot" data-state="idle"></span>
           <span id="status-text" class="status-text">Aguardando vídeo do YouTube...</span>
         </div>
-        <button type="button" id="btn-reload" class="btn-mini">🔄 Recarregar</button>
+        <button type="button" id="btn-reload" class="btn-mini">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M3 12a9 9 0 0 1 15.36-6.36L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-15.36 6.36L3 16"/><path d="M3 21v-5h5"/>
+          </svg>
+          <span id="label-reload">Recarregar comentários</span>
+        </button>
       </div>
       <div id="youtube-total" class="youtube-total" hidden></div>
 
@@ -47,38 +50,55 @@
       </div>
     </section>
 
-    <!-- Simulate Balloon CTA -->
-    <button type="button" id="btn-simulate" class="btn-simulate">🧪 Simular Balão Agora</button>
+    <button type="button" id="btn-simulate" class="btn-simulate">
+      <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+        <polygon points="6 4 20 12 6 20 6 4"/>
+      </svg>
+      <span id="label-simulate">Simular balão</span>
+    </button>
 
-    <!-- Display Modes (4 Cards) -->
     <section class="card">
       <div id="label-mode" class="card-label">Modo de exibição</div>
       <div class="mode-grid" id="mode-grid">
         <button type="button" class="mode-card" data-mode="pill">
-          <span class="mode-icon">💊</span>
+          <span class="mode-icon">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="3" y="7" width="18" height="10" rx="5"/><path d="M8 12h8"/>
+            </svg>
+          </span>
           <span class="mode-name" data-i18n="modePill">Pill</span>
         </button>
         <button type="button" class="mode-card" data-mode="stack">
-          <span class="mode-icon">💬</span>
+          <span class="mode-icon">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/><path d="M8 9h8"/><path d="M8 13h5"/>
+            </svg>
+          </span>
           <span class="mode-name" data-i18n="modeStack">Live Stack</span>
         </button>
         <button type="button" class="mode-card" data-mode="danmaku">
-          <span class="mode-icon">⚡</span>
+          <span class="mode-icon">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <path d="M4 7h12"/><path d="M8 12h12"/><path d="M3 17h9"/>
+            </svg>
+          </span>
           <span class="mode-name" data-i18n="modeDanmaku">Danmaku</span>
         </button>
         <button type="button" class="mode-card" data-mode="spotlight">
-          <span class="mode-icon">🎬</span>
+          <span class="mode-icon">
+            <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+              <rect x="2" y="5" width="20" height="14" rx="2"/><path d="M7 15h10"/>
+            </svg>
+          </span>
           <span class="mode-name" data-i18n="modeSpotlight">Spotlight</span>
         </button>
       </div>
     </section>
 
-    <!-- Visual Position 3x3 Mini-Player + Theme Chips -->
     <section class="card two-col">
       <div class="col-block">
         <div class="col-head">
-          <span id="label-position" class="card-label">Posição</span>
-          <button type="button" id="btn-reset-pos" class="link-btn" hidden>Resetar</button>
+          <span id="label-position" class="card-label">Posição no player</span>
         </div>
         <div class="mini-player" id="pos-grid" role="group" aria-label="Position Grid">
           <button type="button" class="pos-cell" data-pos="top-left" title="Top Left"></button>
@@ -91,11 +111,14 @@
           <button type="button" class="pos-cell" data-pos="bottom-center" title="Bottom Center"></button>
           <button type="button" class="pos-cell" data-pos="bottom-right" title="Bottom Right"></button>
         </div>
-        <div id="custom-pos-badge" class="custom-pos-badge" hidden>Posição Personalizada (Arrastada)</div>
+        <div id="custom-pos-row" class="custom-pos-row" hidden>
+          <span id="custom-pos-badge" class="custom-pos-badge">Posição personalizada (arrastada)</span>
+          <button type="button" id="btn-reset-pos" class="link-btn">Resetar</button>
+        </div>
       </div>
 
       <div class="col-block">
-        <div id="label-theme" class="card-label">Tema Visual</div>
+        <div id="label-theme" class="card-label">Tema visual</div>
         <div class="theme-chips" id="theme-chips">
           <button type="button" class="theme-chip" data-theme="glass" title="Glass Dark">
             <span class="swatch" style="background: linear-gradient(135deg, #0f121d 55%, #ff3b5c 55%)"></span>
@@ -125,7 +148,6 @@
       </div>
     </section>
 
-    <!-- Quick Sliders & Toggles -->
     <section class="card">
       <div class="range-row">
         <div class="range-head">
@@ -137,7 +159,7 @@
 
       <div class="range-row">
         <div class="range-head">
-          <label id="label-fontsize" for="range-fontsize">Tamanho da Fonte</label>
+          <label id="label-fontsize" for="range-fontsize">Tamanho da fonte</label>
           <span id="val-fontsize" class="range-val">13px</span>
         </div>
         <input type="range" id="range-fontsize" min="10" max="28" step="1">
@@ -145,7 +167,7 @@
 
       <div class="range-row">
         <div class="range-head">
-          <label id="label-duration" for="range-duration">Duração na Tela</label>
+          <label id="label-duration" for="range-duration">Duração na tela</label>
           <span id="val-duration" class="range-val">5.5s</span>
         </div>
         <input type="range" id="range-duration" min="2" max="20" step="0.5">
@@ -157,12 +179,12 @@
       </label>
 
       <label class="toggle-row" for="toggle-spoiler">
-        <span id="label-spoiler">Anti-Spoiler (ocultar futuros)</span>
+        <span id="label-spoiler">Anti-spoiler (ocultar futuros)</span>
         <input type="checkbox" id="toggle-spoiler">
       </label>
 
       <label class="toggle-row" for="toggle-mute-channel" id="row-mute-channel">
-        <span id="label-mute-channel">Desativar neste Canal</span>
+        <span id="label-mute-channel">Desativar neste canal</span>
         <input type="checkbox" id="toggle-mute-channel">
       </label>
 
@@ -180,16 +202,29 @@
       </div>
     </section>
 
-    <!-- Footer -->
     <footer class="popup-footer">
-      <button type="button" id="btn-options" class="btn-options">⚙️ Abrir Personalização Completa</button>
-      <a
-        id="github-link"
-        class="github-link"
-        href="https://github.com/ScatolinoGui/chronochat-youtube"
-        target="_blank"
-        rel="noopener noreferrer"
-      >GitHub Open Source</a>
+      <button type="button" id="btn-options" class="btn-options">
+        <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 0 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 0 1-4 0v-.09a1.65 1.65 0 0 0-1-1.51 1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 0 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 0 1 0-4h.09a1.65 1.65 0 0 0 1.51-1 1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 0 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 0 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 0 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 0 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/>
+        </svg>
+        <span id="label-options">Abrir configurações completas</span>
+      </button>
+      <div class="popup-links-row">
+        <a
+          id="github-link"
+          class="github-link"
+          href="https://github.com/ScatolinoGui/chronochat-youtube"
+          target="_blank"
+          rel="noopener noreferrer"
+        >GitHub open source</a>
+        <span class="links-sep" aria-hidden="true">|</span>
+        <button type="button" id="btn-support" class="support-link-btn">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 8h1a4 4 0 0 1 0 8h-1"/><path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"/><line x1="6" y1="1" x2="6" y2="4"/><line x1="10" y1="1" x2="10" y2="4"/><line x1="14" y1="1" x2="14" y2="4"/>
+          </svg>
+          <span id="label-support">Apoiar projeto</span>
+        </button>
+      </div>
     </footer>
   </main>
 

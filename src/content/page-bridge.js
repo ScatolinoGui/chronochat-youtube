@@ -88,8 +88,148 @@
       context,
       clientName: clientName != null ? String(clientName) : '1',
       clientVersion: clientVersion ? String(clientVersion) : null,
-      visitorData: visitorData ? String(visitorData) : null
+      visitorData: visitorData ? String(visitorData) : null,
+      sessionIndex: String(ytcfg.get('SESSION_INDEX') ?? '0'),
+      delegatedSessionId: ytcfg.get('DELEGATED_SESSION_ID') ? String(ytcfg.get('DELEGATED_SESSION_ID')) : null
     };
+  }
+
+  function readCookieValue(name) {
+    const raw = document.cookie || '';
+    if (!raw) return '';
+    const prefix = `${name}=`;
+    for (const part of raw.split('; ')) {
+      if (part.startsWith(prefix)) {
+        try {
+          return decodeURIComponent(part.slice(prefix.length));
+        } catch {
+          return part.slice(prefix.length);
+        }
+      }
+    }
+    return '';
+  }
+
+  async function sha1Hex(input) {
+    const bytes = new TextEncoder().encode(input);
+    const hashBuffer = await crypto.subtle.digest('SHA-1', bytes);
+    return Array.from(new Uint8Array(hashBuffer))
+      .map((b) => b.toString(16).padStart(2, '0'))
+      .join('');
+  }
+
+  async function buildSapisidAuthorizationHeader(origin) {
+    const ts = Math.floor(Date.now() / 1000);
+    const sapisid = readCookieValue('SAPISID');
+    const sapisid1p = readCookieValue('__Secure-1PAPISID');
+    const sapisid3p = readCookieValue('__Secure-3PAPISID');
+
+    const primaryCookie = sapisid || sapisid3p || sapisid1p;
+    if (!primaryCookie) return null;
+
+    const schemes = [];
+    const hashMain = await sha1Hex(`${ts} ${primaryCookie} ${origin}`);
+    schemes.push(`SAPISIDHASH ${ts}_${hashMain}`);
+
+    if (sapisid1p) {
+      const hash1p = await sha1Hex(`${ts} ${sapisid1p} ${origin}`);
+      schemes.push(`SAPISID1PHASH ${ts}_${hash1p}`);
+    }
+    if (sapisid3p) {
+      const hash3p = await sha1Hex(`${ts} ${sapisid3p} ${origin}`);
+      schemes.push(`SAPISID3PHASH ${ts}_${hash3p}`);
+    }
+
+    return schemes.join(' ');
+  }
+
+  async function buildInnerTubeHeaders({ cfg, payload = null, includeAuth = true } = {}) {
+    const headers = {
+      'Content-Type': 'application/json'
+    };
+
+    const clientName = payload?.clientName || cfg?.clientName;
+    const clientVersion = payload?.clientVersion || cfg?.clientVersion || cfg?.context?.client?.clientVersion;
+    const visitorData = payload?.visitorData || cfg?.visitorData || cfg?.context?.client?.visitorData;
+
+    if (clientName) headers['X-YouTube-Client-Name'] = String(clientName);
+    if (clientVersion) headers['X-YouTube-Client-Version'] = String(clientVersion);
+    if (visitorData) headers['X-Goog-Visitor-Id'] = String(visitorData);
+
+    let hasAuth = false;
+    if (includeAuth) {
+      const origin = window.location.origin;
+      const authHeader = await buildSapisidAuthorizationHeader(origin);
+      if (authHeader) {
+        hasAuth = true;
+        headers.Authorization = authHeader;
+        headers['X-Origin'] = origin;
+        headers['X-Goog-AuthUser'] = String(cfg?.sessionIndex ?? '0');
+        if (cfg?.delegatedSessionId) {
+          headers['X-Goog-PageId'] = String(cfg.delegatedSessionId);
+        }
+      }
+    }
+
+    return { headers, hasAuth };
+  }
+
+  async function executeCommentAction(payload) {
+    const action = payload?.action ? String(payload.action) : '';
+    if (!action) {
+      return { ok: false, errorCode: 'ACTION_UNAVAILABLE', reason: 'NO_LIKE_TOKEN' };
+    }
+
+    const cfg = readYtcfg();
+    if (!cfg?.apiKey || !cfg?.context) {
+      return { ok: false, errorCode: 'ACTION_UNAVAILABLE', reason: 'MISSING_YTCFG' };
+    }
+
+    const { headers, hasAuth } = await buildInnerTubeHeaders({ cfg, payload, includeAuth: true });
+    if (!hasAuth) {
+      return { ok: false, errorCode: 'AUTH_REQUIRED', reason: 'NO_SAPISID_COOKIE' };
+    }
+
+    const url = `/youtubei/v1/comment/perform_comment_action?key=${encodeURIComponent(cfg.apiKey)}&prettyPrint=false`;
+    const response = await fetch(url, {
+      method: 'POST',
+      credentials: 'same-origin',
+      headers,
+      body: JSON.stringify({
+        context: cfg.context,
+        actions: [action]
+      })
+    });
+
+    if (response.status === 401 || response.status === 403) {
+      return {
+        ok: false,
+        errorCode: 'AUTH_REQUIRED',
+        reason: `HTTP_${response.status}`,
+        status: response.status
+      };
+    }
+    if (!response.ok) {
+      return {
+        ok: false,
+        errorCode: 'ACTION_UNAVAILABLE',
+        reason: `HTTP_${response.status}`,
+        status: response.status
+      };
+    }
+
+    const json = await response.json().catch(() => ({}));
+    const actionStatus = json?.actionResults?.[0]?.status;
+    if (actionStatus && actionStatus !== 'STATUS_SUCCEEDED') {
+      return {
+        ok: false,
+        errorCode: 'ACTION_UNAVAILABLE',
+        reason: `INNERTUBE_ERROR_${actionStatus}`,
+        status: response.status
+      };
+    }
+
+    return { ok: true, result: json };
   }
 
   /**
@@ -254,17 +394,17 @@
         body.videoId = payload.videoId;
       }
 
-      const headers = {
-        'Content-Type': 'application/json'
-      };
-
-      const clientName = payload?.clientName || cfg?.clientName;
-      const clientVersion = payload?.clientVersion || cfg?.clientVersion || context?.client?.clientVersion;
-      const visitorData = payload?.visitorData || cfg?.visitorData || context?.client?.visitorData;
-
-      if (clientName) headers['X-YouTube-Client-Name'] = String(clientName);
-      if (clientVersion) headers['X-YouTube-Client-Version'] = String(clientVersion);
-      if (visitorData) headers['X-Goog-Visitor-Id'] = String(visitorData);
+      const { headers } = await buildInnerTubeHeaders({
+        cfg: {
+          ...cfg,
+          context,
+          clientName: payload?.clientName || cfg?.clientName,
+          clientVersion: payload?.clientVersion || cfg?.clientVersion,
+          visitorData: payload?.visitorData || cfg?.visitorData
+        },
+        payload,
+        includeAuth: true
+      });
 
       const url = `/youtubei/v1/next?key=${encodeURIComponent(apiKey)}&prettyPrint=false`;
       const response = await fetch(url, {
@@ -345,6 +485,12 @@
       if (action === 'INNERTUBE_NEXT') {
         const json = await performInnerTubeNext(requestId, payload);
         reply(requestId, true, json);
+        return;
+      }
+
+      if (action === 'PERFORM_COMMENT_ACTION') {
+        const actionResult = await executeCommentAction(payload);
+        reply(requestId, true, actionResult);
         return;
       }
 

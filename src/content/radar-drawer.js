@@ -1,17 +1,30 @@
 /**
- * ChronoChat Radar Drawer & Quick Timestamp Inserter (Stage 3).
+ * ChronoChat Radar Drawer & Quick Timestamp Inserter.
  *
- * - Adds a discreet Radar button + timestamp counter badge in .ytp-right-controls.
+ * - Adds a Radar button + timestamp counter badge in .ytp-right-controls.
  * - Renders a sliding Shadow DOM side drawer (#chronochat-radar-root) inside #movie_player
- *   with instant search, filters (All, Top liked, Creator ❤️, Chronological),
- *   click-to-seek (timestamp - 1s), and "Jump to next Hype moment".
- * - Observes YouTube comment boxes (ytd-commentbox #contenteditable-root) to add a
- *   "⏱️ Inserir H:MM:SS" button inserting current playback timestamp at the cursor.
+ *   with instant search, filters, click-to-seek (timestamp - 1s), and peak jumping.
+ * - Observes YouTube comment boxes (ytd-commentbox #contenteditable-root) to insert the
+ *   current playback timestamp at the caret.
  * - Strict XSS safety: zero innerHTML anywhere.
  */
 
+import {
+  CUT_TOP_COUNT_OPTIONS,
+  SUPPORTED_FPS,
+  detectHighlightCuts,
+  exportCmx3600Edl,
+  exportCutsCsv,
+  exportFcp7Xml,
+  exportYouTubeChapters
+} from '../shared/cut-exporter.js';
 import { t } from '../shared/i18n.js';
-import { formatTimestamp, sanitizeHttpsUrl } from '../shared/timestamp-parser.js';
+import { createSvgIcon, setIconAndText } from '../shared/icons.js';
+import {
+  findActiveTimelineIndex,
+  formatTimestamp,
+  sanitizeHttpsUrl
+} from '../shared/timestamp-parser.js';
 
 const RADAR_ROOT_ID = 'chronochat-radar-root';
 const RADAR_BTN_CLASS = 'chronochat-radar-btn';
@@ -24,14 +37,16 @@ function buildDrawerStyles() {
       all: initial;
       position: absolute;
       inset: 0;
-      z-index: 44;
+      z-index: 120;
       pointer-events: none;
       overflow: hidden;
       font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
       color: #f8fafc;
     }
 
-    * {
+    *,
+    *::before,
+    *::after {
       box-sizing: border-box;
     }
 
@@ -51,18 +66,20 @@ function buildDrawerStyles() {
 
     .cc-drawer {
       position: absolute;
-      top: 0;
-      right: 0;
-      bottom: 0;
-      width: min(370px, 92%);
-      background: rgba(13, 16, 26, 0.94);
-      border-left: 1px solid rgba(255, 255, 255, 0.14);
+      top: 10px;
+      right: 10px;
+      bottom: var(--cc-drawer-bottom, 78px);
+      width: min(370px, calc(100% - 20px));
+      background: rgba(13, 17, 26, 0.96);
+      border: 1px solid #1e2636;
+      border-radius: 12px;
+      overflow: hidden;
       backdrop-filter: blur(18px);
       -webkit-backdrop-filter: blur(18px);
-      box-shadow: -12px 0 36px rgba(0, 0, 0, 0.65);
+      box-shadow: 0 12px 36px rgba(0, 0, 0, 0.72);
       display: flex;
       flex-direction: column;
-      transform: translateX(100%);
+      transform: translateX(calc(100% + 16px));
       transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
       pointer-events: auto;
     }
@@ -72,12 +89,13 @@ function buildDrawerStyles() {
     }
 
     .cc-drawer-head {
+      flex-shrink: 0;
       display: flex;
       align-items: center;
       justify-content: space-between;
       gap: 10px;
-      padding: 14px 16px 10px;
-      border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+      padding: 12px 14px 10px;
+      border-bottom: 1px solid #1e2636;
     }
 
     .cc-title-wrap {
@@ -102,14 +120,15 @@ function buildDrawerStyles() {
     }
 
     .cc-close-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
       background: rgba(255, 255, 255, 0.08);
       border: 1px solid rgba(255, 255, 255, 0.14);
       color: #f8fafc;
       border-radius: 8px;
       width: 28px;
       height: 28px;
-      font-size: 16px;
-      line-height: 1;
       cursor: pointer;
     }
     .cc-close-btn:hover {
@@ -117,6 +136,7 @@ function buildDrawerStyles() {
     }
 
     .cc-toolbar {
+      flex-shrink: 0;
       padding: 10px 14px;
       display: flex;
       flex-direction: column;
@@ -145,6 +165,11 @@ function buildDrawerStyles() {
     }
 
     .cc-filter-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      min-height: 26px;
       background: rgba(255, 255, 255, 0.07);
       border: 1px solid rgba(255, 255, 255, 0.12);
       color: #cbd5e1;
@@ -152,37 +177,85 @@ function buildDrawerStyles() {
       padding: 4px 10px;
       font-size: 11px;
       font-weight: 600;
+      line-height: 1.2;
       cursor: pointer;
+      transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+    }
+    .cc-filter-btn:hover {
+      border-color: rgba(255, 255, 255, 0.24);
+      color: #eef2f8;
     }
     .cc-filter-btn.cc-active {
-      background: var(--cc-accent, #ff3b5c);
-      border-color: transparent;
+      background: var(--cc-accent);
+      border-color: var(--cc-accent);
       color: #ffffff;
+    }
+    .cc-follow-btn.cc-active {
+      background: color-mix(in srgb, var(--cc-accent) 18%, transparent);
+      border-color: var(--cc-accent);
+      color: #eef2f8;
     }
 
     .cc-hype-jump-btn {
       width: 100%;
-      border: 1px solid rgba(250, 204, 21, 0.4);
-      background: rgba(250, 204, 21, 0.14);
-      color: #fde047;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      border: 1px solid color-mix(in srgb, var(--cc-accent) 40%, #1e2636);
+      background: #131823;
+      color: #eef2f8;
       border-radius: 8px;
       padding: 7px 10px;
       font-size: 12px;
       font-weight: 700;
       cursor: pointer;
       text-align: center;
+      transition: background 140ms ease, border-color 140ms ease;
+    }
+    .cc-hype-jump-btn svg {
+      color: var(--cc-accent);
     }
     .cc-hype-jump-btn:hover {
-      background: rgba(250, 204, 21, 0.24);
+      background: color-mix(in srgb, var(--cc-accent) 16%, #131823);
+      border-color: var(--cc-accent);
     }
 
     .cc-list {
+      position: relative;
       flex: 1;
+      min-height: 0;
       overflow-y: auto;
-      padding: 10px 12px 18px;
+      padding: 8px 10px 24px 12px;
+      scroll-padding-top: 8px;
       display: flex;
       flex-direction: column;
       gap: 8px;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+    }
+    .cc-list::-webkit-scrollbar,
+    .cc-cuts-list::-webkit-scrollbar {
+      width: 6px;
+    }
+    .cc-list::-webkit-scrollbar-track,
+    .cc-cuts-list::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .cc-list::-webkit-scrollbar-thumb,
+    .cc-cuts-list::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.2);
+      border-radius: 999px;
+    }
+    .cc-list::-webkit-scrollbar-thumb:hover,
+    .cc-cuts-list::-webkit-scrollbar-thumb:hover {
+      background: rgba(255, 255, 255, 0.34);
+    }
+    .cc-list::-webkit-scrollbar-button,
+    .cc-cuts-list::-webkit-scrollbar-button {
+      display: none;
+      width: 0;
+      height: 0;
     }
 
     .cc-item {
@@ -196,18 +269,47 @@ function buildDrawerStyles() {
       gap: 5px;
       text-align: left;
       color: inherit;
-      transition: background 140ms ease, border-color 140ms ease;
+      transition: background 160ms ease, border-color 160ms ease, box-shadow 160ms ease;
     }
     .cc-item:hover {
       background: rgba(255, 255, 255, 0.11);
-      border-color: var(--cc-accent, #ff3b5c);
+      border-color: rgba(255, 255, 255, 0.22);
+    }
+    .cc-item.cc-radar-item--active {
+      background: color-mix(in srgb, var(--cc-accent) 12%, transparent);
+      border-color: color-mix(in srgb, var(--cc-accent) 45%, transparent);
+      box-shadow: inset 3px 0 0 var(--cc-accent);
+    }
+    .cc-now-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      background: color-mix(in srgb, var(--cc-accent) 16%, transparent);
+      border: 1px solid color-mix(in srgb, var(--cc-accent) 42%, transparent);
+      color: var(--cc-accent);
+      font-size: 10px;
+      font-weight: 700;
+      letter-spacing: 0.03em;
+      padding: 1px 6px;
+      border-radius: 999px;
+      flex-shrink: 0;
+      white-space: nowrap;
+    }
+    .cc-now-badge::before {
+      content: '';
+      width: 5px;
+      height: 5px;
+      border-radius: 50%;
+      background: var(--cc-accent);
+      flex-shrink: 0;
     }
 
     .cc-item-top {
       display: flex;
       align-items: center;
-      gap: 7px;
+      gap: 6px;
       font-size: 11.5px;
+      min-width: 0;
     }
 
     .cc-item-avatar {
@@ -219,7 +321,7 @@ function buildDrawerStyles() {
     }
 
     .cc-item-time {
-      background: var(--cc-accent, #ff3b5c);
+      background: var(--cc-accent);
       color: #ffffff;
       border-radius: 5px;
       padding: 1px 6px;
@@ -233,6 +335,7 @@ function buildDrawerStyles() {
 
     .cc-item-author {
       font-weight: 700;
+      min-width: 0;
       overflow: hidden;
       text-overflow: ellipsis;
       white-space: nowrap;
@@ -240,9 +343,77 @@ function buildDrawerStyles() {
     }
 
     .cc-item-meta {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
       font-size: 11px;
       color: #cbd5e1;
       flex-shrink: 0;
+    }
+    .cc-meta-chip {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+    }
+    .cc-meta-heart {
+      color: #ff3b5c;
+    }
+    .cc-item-like-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 7px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.14);
+      background: rgba(255, 255, 255, 0.06);
+      color: #cbd5e1;
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
+    }
+    .cc-item-like-btn:hover {
+      border-color: var(--cc-accent);
+      background: color-mix(in srgb, var(--cc-accent) 14%, transparent);
+      color: #eef2f8;
+    }
+    .cc-item-like-btn.cc-liked {
+      border-color: var(--cc-accent);
+      background: color-mix(in srgb, var(--cc-accent) 22%, transparent);
+      color: var(--cc-accent);
+    }
+
+    .cc-item-foot {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 6px;
+      margin-top: 2px;
+    }
+    .cc-item-action-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      padding: 2px 8px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.12);
+      background: rgba(255, 255, 255, 0.04);
+      color: #8f9bb3;
+      font-family: inherit;
+      font-size: 10.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: color 140ms ease, background 140ms ease, border-color 140ms ease;
+    }
+    .cc-item:hover .cc-item-action-btn {
+      color: #cbd5e1;
+    }
+    .cc-item-action-btn:hover {
+      background: var(--cc-accent, #ff3b5c);
+      border-color: var(--cc-accent, #ff3b5c);
+      color: #ffffff !important;
     }
 
     .cc-item-text {
@@ -254,10 +425,39 @@ function buildDrawerStyles() {
     }
 
     .cc-item-text.cc-blur {
-      filter: blur(5px);
+      filter: blur(4px);
     }
     .cc-item:hover .cc-item-text.cc-blur {
       filter: blur(0);
+    }
+
+    .cc-resume-sync-btn {
+      position: absolute;
+      bottom: 12px;
+      left: 50%;
+      transform: translateX(-50%);
+      z-index: 5;
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      border: 1px solid var(--cc-accent, #ff3b5c);
+      background: rgba(13, 17, 26, 0.94);
+      color: #eef2f8;
+      border-radius: 999px;
+      padding: 6px 13px;
+      font-size: 11.5px;
+      font-weight: 700;
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.72);
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 140ms ease, transform 140ms ease;
+    }
+    .cc-resume-sync-btn:hover {
+      background: var(--cc-accent, #ff3b5c);
+      color: #ffffff;
+    }
+    .cc-resume-sync-btn[hidden] {
+      display: none;
     }
 
     .cc-empty {
@@ -265,6 +465,284 @@ function buildDrawerStyles() {
       color: #94a3b8;
       font-size: 12.5px;
       padding: 28px 12px;
+    }
+
+    .cc-tabs {
+      flex-shrink: 0;
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 4px;
+      padding: 6px 14px 0;
+      border-bottom: 1px solid #1e2636;
+      background: #0d111a;
+    }
+    .cc-tabs[hidden] {
+      display: none;
+    }
+    .cc-tab-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      background: transparent;
+      border: none;
+      border-bottom: 2px solid transparent;
+      color: #8f9bb3;
+      padding: 7px 6px 9px;
+      font-size: 12px;
+      font-weight: 700;
+      cursor: pointer;
+      transition: color 140ms ease, border-color 140ms ease;
+    }
+    .cc-tab-btn:hover {
+      color: #eef2f8;
+    }
+    .cc-tab-btn.cc-active {
+      color: #eef2f8;
+      border-bottom-color: var(--cc-accent, #ff3b5c);
+    }
+
+    .cc-view-panel {
+      position: relative;
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+    }
+    .cc-view-panel[hidden] {
+      display: none;
+    }
+
+    .cc-editor-controls {
+      flex-shrink: 0;
+      min-width: 0;
+      width: 100%;
+      padding: 10px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      border-bottom: 1px solid #1e2636;
+      background: #131823;
+    }
+    .cc-ed-row {
+      display: grid;
+      grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) minmax(0, 0.9fr) minmax(0, 0.9fr);
+      gap: 6px;
+      width: 100%;
+      min-width: 0;
+    }
+    .cc-ed-row-2 {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      flex-wrap: wrap;
+      width: 100%;
+      min-width: 0;
+    }
+    .cc-ed-field {
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+      min-width: 0;
+    }
+    .cc-ed-field label {
+      font-size: 10px;
+      font-weight: 700;
+      color: #8f9bb3;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .cc-ed-field select,
+    .cc-ed-field input[type="number"],
+    .cc-ed-sort-select {
+      width: 100%;
+      min-width: 0;
+      box-sizing: border-box;
+      background: #0d111a;
+      color: #eef2f8;
+      border: 1px solid #1e2636;
+      border-radius: 6px;
+      padding: 4px 5px;
+      font-size: 11px;
+      font-weight: 600;
+      outline: none;
+    }
+    .cc-ed-sort-select {
+      flex: 1 1 130px;
+      width: auto;
+    }
+    .cc-ed-field select:focus,
+    .cc-ed-field input[type="number"]:focus,
+    .cc-ed-sort-select:focus {
+      border-color: var(--cc-accent, #ff3b5c);
+    }
+    .cc-ed-intro-check {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      font-size: 11px;
+      color: #cbd5e1;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .cc-ed-intro-check input {
+      accent-color: var(--cc-accent, #ff3b5c);
+      margin: 0;
+    }
+
+    .cc-cuts-list {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 8px 10px 14px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+    }
+    .cc-cut-card {
+      background: #131823;
+      border: 1px solid #1e2636;
+      border-radius: 9px;
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      transition: border-color 140ms ease, opacity 140ms ease;
+    }
+    .cc-cut-card.cc-cut-unchecked {
+      opacity: 0.48;
+    }
+    .cc-cut-top {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      min-width: 0;
+    }
+    .cc-cut-check {
+      accent-color: var(--cc-accent, #ff3b5c);
+      width: 14px;
+      height: 14px;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .cc-cut-seek {
+      border: none;
+      background: var(--cc-accent, #ff3b5c);
+      color: #ffffff;
+      border-radius: 5px;
+      padding: 2px 6px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+    .cc-cut-seek:hover {
+      filter: brightness(1.12);
+    }
+    .cc-cut-range {
+      font-size: 10px;
+      color: #8f9bb3;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      flex: 1;
+    }
+    .cc-cut-stats {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      font-size: 10.5px;
+      color: #cbd5e1;
+      flex-shrink: 0;
+    }
+    .cc-cut-title-input {
+      width: 100%;
+      background: #0d111a;
+      color: #eef2f8;
+      border: 1px solid #1e2636;
+      border-radius: 6px;
+      padding: 5px 8px;
+      font-size: 12px;
+      font-weight: 600;
+      outline: none;
+    }
+    .cc-cut-title-input:focus {
+      border-color: var(--cc-accent, #ff3b5c);
+    }
+    .cc-cut-sub {
+      font-size: 11px;
+      color: #8f9bb3;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      flex: 1;
+    }
+    .cc-cut-foot {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .cc-cut-summary-btn {
+      border: 1px solid #1e2636;
+      background: #0d111a;
+      color: #eef2f8;
+      border-radius: 6px;
+      padding: 2px 7px;
+      font-size: 10.5px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .cc-cut-summary-btn:hover {
+      border-color: var(--cc-accent, #ff3b5c);
+    }
+
+    .cc-editor-footer {
+      flex-shrink: 0;
+      padding: 10px 12px 12px;
+      border-top: 1px solid #1e2636;
+      background: #0d111a;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+    }
+    .cc-export-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      border: 1px solid #1e2636;
+      background: #131823;
+      color: #eef2f8;
+      border-radius: 7px;
+      padding: 7px 8px;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: border-color 140ms ease, background 140ms ease;
+    }
+    .cc-export-btn:hover {
+      border-color: var(--cc-accent, #ff3b5c);
+      background: #1a2130;
+    }
+    .cc-export-btn.cc-primary {
+      background: color-mix(in srgb, var(--cc-accent) 16%, transparent);
+      border-color: color-mix(in srgb, var(--cc-accent) 45%, transparent);
     }
   `;
 }
@@ -366,15 +844,43 @@ export class RadarDrawer {
    * @param {object} options.settings
    * @param {() => void} options.onJumpNextHype
    */
-  constructor({ playerEl, videoEl, settings, onJumpNextHype }) {
+  constructor({
+    playerEl,
+    videoEl,
+    settings,
+    videoId,
+    onJumpNextHype,
+    onCaptureScreenshot,
+    onOpenPeakSummary,
+    onSaveSettings,
+    onToast,
+    onToggleLike,
+    onOpenComment
+  }) {
     this.playerEl = playerEl;
     this.videoEl = videoEl;
     this.settings = settings;
+    this.videoId = videoId || null;
     this.onJumpNextHype = onJumpNextHype;
+    this.onCaptureScreenshot = onCaptureScreenshot;
+    this.onOpenPeakSummary = onOpenPeakSummary;
+    this.onSaveSettings = onSaveSettings;
+    this.onToast = onToast;
+    this.onToggleLike = onToggleLike;
+    this.onOpenComment = onOpenComment;
 
     this.destroyed = false;
     this.drawerOpen = false;
+    this.activeTab = 'comments'; // 'comments' | 'cuts'
     this.entries = [];
+    this.renderedItems = [];
+    this.renderedRows = [];
+    this.activeRenderedIndex = -1;
+    this.lastVideoTimeSec = Number(videoEl?.currentTime) || 0;
+    this.autoSyncPausedByScroll = false;
+    this._programmaticScrollUntil = 0;
+    this.cuts = [];
+    this.cutOverrides = new Map(); // timestampSec -> { selected, suggestedTitle }
     this.searchQuery = '';
     this.activeFilter = 'all'; // 'all' | 'top' | 'hearted' | 'chrono'
 
@@ -386,6 +892,7 @@ export class RadarDrawer {
 
     this._controlsObserver = null;
     this._commentsObserver = null;
+    this._resizeObserver = null;
     this._quickTimerId = null;
     this._onFullscreenChange = () => {
       if (this.destroyed) return;
@@ -393,13 +900,58 @@ export class RadarDrawer {
         this.playerEl.appendChild(this.hostEl);
       }
       this._ensurePlayerButton();
+      this._updateDrawerBounds();
     };
     document.addEventListener('fullscreenchange', this._onFullscreenChange);
 
     this._mountDrawer();
+    this._bindPlayerResizeObserver();
+    this._updateDrawerBounds();
     this._ensurePlayerButton();
     this._startCommentBoxObserver();
     this._applySettings();
+  }
+
+  _bindPlayerResizeObserver() {
+    if (typeof ResizeObserver !== 'function' || !this.playerEl) return;
+    this._resizeObserver = new ResizeObserver(() => {
+      if (!this.destroyed) this._updateDrawerBounds();
+    });
+    this._resizeObserver.observe(this.playerEl);
+    const chromeBottom = this.playerEl.querySelector('.ytp-chrome-bottom');
+    if (chromeBottom) {
+      this._resizeObserver.observe(chromeBottom);
+    }
+  }
+
+  /**
+   * Keeps the floating drawer safely above .ytp-chrome-bottom and heatmap curve
+   * across normal, theater, and fullscreen sizes.
+   */
+  _updateDrawerBounds() {
+    if (!this.hostEl || !this.playerEl) return;
+    const playerRect = this.playerEl.getBoundingClientRect();
+    if (playerRect.height <= 0) return;
+
+    const chromeBottom = this.playerEl.querySelector('.ytp-chrome-bottom');
+    let chromeReserve = 64;
+    if (chromeBottom) {
+      const chromeRect = chromeBottom.getBoundingClientRect();
+      if (chromeRect.height > 0 && chromeRect.top > 0) {
+        chromeReserve = Math.max(54, Math.round(playerRect.bottom - chromeRect.top));
+      }
+    }
+
+    const hmExtra =
+      this.settings.heatmapEnabled && this.settings.timelineStyle !== 'disabled'
+        ? Math.min(48, Math.max(14, Number(this.settings.heatmapHeightPx) || 24))
+        : 12;
+
+    const desiredBottom = Math.max(78, chromeReserve + Math.max(16, hmExtra - 4));
+    const maxAllowedBottom = Math.max(48, Math.round(playerRect.height - 180));
+    const bottomPx = Math.min(desiredBottom, maxAllowedBottom);
+
+    this.hostEl.style.setProperty('--cc-drawer-bottom', `${bottomPx}px`);
   }
 
   /**
@@ -418,12 +970,23 @@ export class RadarDrawer {
 
     this.backdropEl = document.createElement('div');
     this.backdropEl.className = 'cc-drawer-backdrop';
-    this.backdropEl.addEventListener('click', () => this.close());
+    for (const evName of ['pointerdown', 'mousedown', 'wheel']) {
+      this.backdropEl.addEventListener(evName, (ev) => ev.stopPropagation(), { passive: true });
+    }
+    this.backdropEl.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      this.close();
+    });
 
     this.drawerEl = document.createElement('aside');
     this.drawerEl.className = 'cc-drawer';
+    // Stop pointer/wheel/click propagation so drawer interactions never toggle/scrub YouTube's video.
+    for (const evName of ['pointerdown', 'mousedown', 'click', 'wheel', 'mousemove']) {
+      this.drawerEl.addEventListener(evName, (ev) => ev.stopPropagation(), {
+        passive: evName === 'wheel' || evName === 'mousemove'
+      });
+    }
 
-    // Header
     const head = document.createElement('div');
     head.className = 'cc-drawer-head';
 
@@ -440,13 +1003,35 @@ export class RadarDrawer {
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
     closeBtn.className = 'cc-close-btn';
-    closeBtn.textContent = '×';
+    closeBtn.setAttribute('aria-label', 'Close');
+    const closeSvg = createSvgIcon('close', { size: 15 });
+    if (closeSvg) closeBtn.appendChild(closeSvg);
     closeBtn.addEventListener('click', () => this.close());
 
     head.appendChild(titleWrap);
     head.appendChild(closeBtn);
 
-    // Toolbar (Search + Filters + Hype Jump)
+    // Tabs row (Comments | Cuts)
+    this.tabsWrapEl = document.createElement('div');
+    this.tabsWrapEl.className = 'cc-tabs';
+
+    this.tabCommentsBtn = document.createElement('button');
+    this.tabCommentsBtn.type = 'button';
+    this.tabCommentsBtn.className = 'cc-tab-btn cc-active';
+    this.tabCommentsBtn.addEventListener('click', () => this._switchTab('comments'));
+
+    this.tabCutsBtn = document.createElement('button');
+    this.tabCutsBtn.type = 'button';
+    this.tabCutsBtn.className = 'cc-tab-btn';
+    this.tabCutsBtn.addEventListener('click', () => this._switchTab('cuts'));
+
+    this.tabsWrapEl.appendChild(this.tabCommentsBtn);
+    this.tabsWrapEl.appendChild(this.tabCutsBtn);
+
+    // Panel 1: Comments list
+    this.commentsPanelEl = document.createElement('div');
+    this.commentsPanelEl.className = 'cc-view-panel';
+
     const toolbar = document.createElement('div');
     toolbar.className = 'cc-toolbar';
 
@@ -454,8 +1039,17 @@ export class RadarDrawer {
     this.searchInputEl.type = 'search';
     this.searchInputEl.className = 'cc-search';
     this.searchInputEl.addEventListener('input', () => {
+      const prevQuery = this.searchQuery;
       this.searchQuery = this.searchInputEl.value.trim().toLowerCase();
       this._renderList();
+      if (this.settings.radarAutoSync) {
+        if (this.searchQuery) {
+          this._syncResumeButton();
+        } else if (prevQuery) {
+          this.autoSyncPausedByScroll = false;
+          this.syncToCurrentTime({ forceScroll: true, behavior: 'smooth' });
+        }
+      }
     });
     // Prevent YouTube player hotkeys (k, f, m, space, numbers) while typing.
     this.searchInputEl.addEventListener('keydown', (ev) => {
@@ -476,12 +1070,26 @@ export class RadarDrawer {
       btn.dataset.filter = filterKey;
       btn.addEventListener('click', () => {
         this.activeFilter = filterKey;
+        if (filterKey === 'top' && this.settings.radarAutoSync) {
+          this.settings = { ...this.settings, radarAutoSync: false };
+          this.autoSyncPausedByScroll = false;
+          this.onSaveSettings?.({ radarAutoSync: false });
+        }
         this._syncFilterButtons();
         this._renderList();
+        if (this.settings.radarAutoSync && filterKey !== 'top') {
+          this.syncToCurrentTime({ forceScroll: true, behavior: 'auto' });
+        }
       });
       this.filterButtons[filterKey] = btn;
       this.filtersWrapEl.appendChild(btn);
     }
+
+    this.followVideoBtnEl = document.createElement('button');
+    this.followVideoBtnEl.type = 'button';
+    this.followVideoBtnEl.className = 'cc-filter-btn cc-follow-btn';
+    this.followVideoBtnEl.addEventListener('click', () => this._toggleAutoSync());
+    this.filtersWrapEl.appendChild(this.followVideoBtnEl);
 
     this.jumpHypeBtnEl = document.createElement('button');
     this.jumpHypeBtnEl.type = 'button';
@@ -495,9 +1103,204 @@ export class RadarDrawer {
     this.listEl = document.createElement('div');
     this.listEl.className = 'cc-list';
 
+    const onManualScrollIntent = () => {
+      if (!this.settings.radarAutoSync || this.searchQuery || this.activeFilter === 'top') return;
+      if (this.autoSyncPausedByScroll) return;
+      this.autoSyncPausedByScroll = true;
+      this._syncResumeButton();
+    };
+    this.listEl.addEventListener('wheel', onManualScrollIntent, { passive: true });
+    this.listEl.addEventListener('touchstart', onManualScrollIntent, { passive: true });
+    this.listEl.addEventListener('pointerdown', (ev) => {
+      // Detect scrollbar drag / manual interaction without catching click-to-seek cards unless dragging/scrolling.
+      if (ev.target === this.listEl) {
+        onManualScrollIntent();
+      }
+    }, { passive: true });
+    this.listEl.addEventListener('scroll', () => {
+      if (performance.now() < this._programmaticScrollUntil) return;
+      if (this.settings.radarAutoSync && !this.searchQuery && this.activeFilter !== 'top' && !this.autoSyncPausedByScroll) {
+        onManualScrollIntent();
+      }
+    }, { passive: true });
+
+    this.resumeSyncBtnEl = document.createElement('button');
+    this.resumeSyncBtnEl.type = 'button';
+    this.resumeSyncBtnEl.className = 'cc-resume-sync-btn';
+    this.resumeSyncBtnEl.hidden = true;
+    this.resumeSyncBtnEl.addEventListener('click', () => {
+      this.autoSyncPausedByScroll = false;
+      this._syncResumeButton();
+      this.syncToCurrentTime({ forceScroll: true, behavior: 'smooth' });
+    });
+
+    this.commentsPanelEl.appendChild(toolbar);
+    this.commentsPanelEl.appendChild(this.listEl);
+    this.commentsPanelEl.appendChild(this.resumeSyncBtnEl);
+
+    // Panel 2: Editor Cuts Mode
+    this.cutsPanelEl = document.createElement('div');
+    this.cutsPanelEl.className = 'cc-view-panel';
+    this.cutsPanelEl.hidden = true;
+
+    const edControls = document.createElement('div');
+    edControls.className = 'cc-editor-controls';
+
+    const edRow1 = document.createElement('div');
+    edRow1.className = 'cc-ed-row';
+
+    this.edTopLabel = document.createElement('label');
+    this.edTopSelect = document.createElement('select');
+    for (const n of CUT_TOP_COUNT_OPTIONS) {
+      const opt = document.createElement('option');
+      opt.value = String(n);
+      opt.textContent = `Top ${n}`;
+      this.edTopSelect.appendChild(opt);
+    }
+    const topField = document.createElement('div');
+    topField.className = 'cc-ed-field';
+    topField.appendChild(this.edTopLabel);
+    topField.appendChild(this.edTopSelect);
+
+    this.edFpsLabel = document.createElement('label');
+    this.edFpsSelect = document.createElement('select');
+    for (const f of SUPPORTED_FPS) {
+      const opt = document.createElement('option');
+      opt.value = String(f);
+      opt.textContent = String(f);
+      this.edFpsSelect.appendChild(opt);
+    }
+    const fpsField = document.createElement('div');
+    fpsField.className = 'cc-ed-field';
+    fpsField.appendChild(this.edFpsLabel);
+    fpsField.appendChild(this.edFpsSelect);
+
+    this.edPreLabel = document.createElement('label');
+    this.edPreInput = document.createElement('input');
+    this.edPreInput.type = 'number';
+    this.edPreInput.min = '0';
+    this.edPreInput.max = '60';
+    this.edPreInput.step = '1';
+    const preField = document.createElement('div');
+    preField.className = 'cc-ed-field';
+    preField.appendChild(this.edPreLabel);
+    preField.appendChild(this.edPreInput);
+
+    this.edPostLabel = document.createElement('label');
+    this.edPostInput = document.createElement('input');
+    this.edPostInput.type = 'number';
+    this.edPostInput.min = '5';
+    this.edPostInput.max = '120';
+    this.edPostInput.step = '1';
+    const postField = document.createElement('div');
+    postField.className = 'cc-ed-field';
+    postField.appendChild(this.edPostLabel);
+    postField.appendChild(this.edPostInput);
+
+    edRow1.appendChild(topField);
+    edRow1.appendChild(fpsField);
+    edRow1.appendChild(preField);
+    edRow1.appendChild(postField);
+
+    const edRow2 = document.createElement('div');
+    edRow2.className = 'cc-ed-row-2';
+
+    this.edSortSelect = document.createElement('select');
+    this.edSortSelect.className = 'cc-ed-sort-select';
+    this.edSortOptChrono = document.createElement('option');
+    this.edSortOptChrono.value = 'chrono';
+    this.edSortOptHype = document.createElement('option');
+    this.edSortOptHype.value = 'hype';
+    this.edSortSelect.appendChild(this.edSortOptChrono);
+    this.edSortSelect.appendChild(this.edSortOptHype);
+
+    const introLabelWrap = document.createElement('label');
+    introLabelWrap.className = 'cc-ed-intro-check';
+    this.edIncludeIntroCheck = document.createElement('input');
+    this.edIncludeIntroCheck.type = 'checkbox';
+    this.edIncludeIntroText = document.createElement('span');
+    introLabelWrap.appendChild(this.edIncludeIntroCheck);
+    introLabelWrap.appendChild(this.edIncludeIntroText);
+
+    edRow2.appendChild(this.edSortSelect);
+    edRow2.appendChild(introLabelWrap);
+
+    edControls.appendChild(edRow1);
+    edControls.appendChild(edRow2);
+
+    this.cutsListEl = document.createElement('div');
+    this.cutsListEl.className = 'cc-cuts-list';
+
+    const edFooter = document.createElement('div');
+    edFooter.className = 'cc-editor-footer';
+
+    this.btnCopyChapters = document.createElement('button');
+    this.btnCopyChapters.type = 'button';
+    this.btnCopyChapters.className = 'cc-export-btn cc-primary';
+    this.btnCopyChapters.addEventListener('click', () => this._handleExport('chapters'));
+
+    this.btnExportEdl = document.createElement('button');
+    this.btnExportEdl.type = 'button';
+    this.btnExportEdl.className = 'cc-export-btn';
+    this.btnExportEdl.addEventListener('click', () => this._handleExport('edl'));
+
+    this.btnExportXml = document.createElement('button');
+    this.btnExportXml.type = 'button';
+    this.btnExportXml.className = 'cc-export-btn';
+    this.btnExportXml.addEventListener('click', () => this._handleExport('xml'));
+
+    this.btnExportCsv = document.createElement('button');
+    this.btnExportCsv.type = 'button';
+    this.btnExportCsv.className = 'cc-export-btn';
+    this.btnExportCsv.addEventListener('click', () => this._handleExport('csv'));
+
+    edFooter.appendChild(this.btnCopyChapters);
+    edFooter.appendChild(this.btnExportEdl);
+    edFooter.appendChild(this.btnExportXml);
+    edFooter.appendChild(this.btnExportCsv);
+
+    this.cutsPanelEl.appendChild(edControls);
+    this.cutsPanelEl.appendChild(this.cutsListEl);
+    this.cutsPanelEl.appendChild(edFooter);
+
+    // Keep typing/adjusting inside Cuts controls isolated from YouTube player hotkeys.
+    for (const ctrl of [this.edTopSelect, this.edFpsSelect, this.edPreInput, this.edPostInput, this.edSortSelect]) {
+      ctrl.addEventListener('keydown', (ev) => ev.stopPropagation());
+    }
+    this.edTopSelect.addEventListener('change', () => {
+      const val = Number.parseInt(this.edTopSelect.value, 10) || 20;
+      this.onSaveSettings?.({ editorTopCount: val });
+      this._rebuildCuts();
+    });
+    this.edFpsSelect.addEventListener('change', () => {
+      const val = Number.parseFloat(this.edFpsSelect.value) || 30;
+      this.onSaveSettings?.({ editorFps: val });
+    });
+    this.edPreInput.addEventListener('change', () => {
+      const val = Math.max(0, Math.min(60, Number.parseInt(this.edPreInput.value, 10) || 0));
+      this.edPreInput.value = String(val);
+      this.onSaveSettings?.({ editorPreRollSec: val });
+      this._rebuildCuts();
+    });
+    this.edPostInput.addEventListener('change', () => {
+      const val = Math.max(5, Math.min(120, Number.parseInt(this.edPostInput.value, 10) || 20));
+      this.edPostInput.value = String(val);
+      this.onSaveSettings?.({ editorPostRollSec: val });
+      this._rebuildCuts();
+    });
+    this.edSortSelect.addEventListener('change', () => {
+      const val = this.edSortSelect.value === 'hype' ? 'hype' : 'chrono';
+      this.onSaveSettings?.({ editorSortBy: val });
+      this._rebuildCuts();
+    });
+    this.edIncludeIntroCheck.addEventListener('change', () => {
+      this.onSaveSettings?.({ editorIncludeIntroChapter: this.edIncludeIntroCheck.checked });
+    });
+
     this.drawerEl.appendChild(head);
-    this.drawerEl.appendChild(toolbar);
-    this.drawerEl.appendChild(this.listEl);
+    this.drawerEl.appendChild(this.tabsWrapEl);
+    this.drawerEl.appendChild(this.commentsPanelEl);
+    this.drawerEl.appendChild(this.cutsPanelEl);
 
     this.shadow.appendChild(styleEl);
     this.shadow.appendChild(this.backdropEl);
@@ -639,10 +1442,14 @@ export class RadarDrawer {
     const btn = document.createElement('button');
     btn.type = 'button';
     btn.className = 'cc-quick-btn';
+    const clockSvg = createSvgIcon('clock', { size: 13 });
+    if (clockSvg) btn.appendChild(clockSvg);
+    const labelSpan = document.createElement('span');
+    btn.appendChild(labelSpan);
 
     const updateLabel = () => {
       const timeStr = formatTimestamp(this.videoEl?.currentTime || 0);
-      btn.textContent = t('quickInsertLabel', { time: timeStr }, this.settings.language);
+      labelSpan.textContent = t('quickInsertLabel', { time: timeStr }, this.settings.language);
       btn.title = t('quickTimestampTooltip', {}, this.settings.language);
     };
     updateLabel();
@@ -717,8 +1524,12 @@ export class RadarDrawer {
     if (this.destroyed) return;
     this.entries = Array.isArray(entries) ? entries : [];
     this._updateCountBadges();
-    if (this.drawerOpen) {
+    this._rebuildCuts();
+    if (this.drawerOpen && this.activeTab === 'comments') {
       this._renderList();
+      if (this.settings.radarAutoSync) {
+        this.syncToCurrentTime({ forceScroll: true, behavior: 'auto' });
+      }
     }
   }
 
@@ -728,13 +1539,59 @@ export class RadarDrawer {
    */
   updateSettings(nextSettings) {
     if (this.destroyed) return;
+    const prev = this.settings;
     this.settings = nextSettings;
     this._applySettings();
     if (!this.settings.quickTimestampBtnEnabled || !this.settings.enabled) {
       this._removeQuickButtons();
     }
+    const cutsChanged =
+      prev.editorTopCount !== nextSettings.editorTopCount ||
+      prev.editorPreRollSec !== nextSettings.editorPreRollSec ||
+      prev.editorPostRollSec !== nextSettings.editorPostRollSec ||
+      prev.editorSortBy !== nextSettings.editorSortBy ||
+      prev.editorPeakWindowSec !== nextSettings.editorPeakWindowSec ||
+      prev.editorMinPeakGapSec !== nextSettings.editorMinPeakGapSec;
+    if (cutsChanged) {
+      this._rebuildCuts();
+    }
     if (this.drawerOpen) {
+      if (this.activeTab === 'cuts') {
+        this._renderCutsList();
+      } else {
+        const needsRebuild =
+          this.renderedRows.length === 0 ||
+          prev.language !== nextSettings.language ||
+          prev.screenshotEnabled !== nextSettings.screenshotEnabled;
+        if (needsRebuild) {
+          this._renderList();
+        } else {
+          this._updateSpoilerStates(this.lastVideoTimeSec);
+        }
+        if (this.settings.radarAutoSync && prev.radarAutoSync !== nextSettings.radarAutoSync) {
+          this.syncToCurrentTime({ forceScroll: true, behavior: 'auto' });
+        } else if (!this.settings.radarAutoSync) {
+          this._clearActiveHighlight();
+        }
+      }
+    }
+  }
+
+  _switchTab(tab) {
+    const nextTab = tab === 'cuts' && this.settings.editorModeEnabled !== false ? 'cuts' : 'comments';
+    this.activeTab = nextTab;
+    this.tabCommentsBtn.classList.toggle('cc-active', nextTab === 'comments');
+    this.tabCutsBtn.classList.toggle('cc-active', nextTab === 'cuts');
+    this.commentsPanelEl.hidden = nextTab !== 'comments';
+    this.cutsPanelEl.hidden = nextTab !== 'cuts';
+    if (nextTab === 'cuts') {
+      this._renderCutsList();
+    } else {
       this._renderList();
+      if (this.settings.radarAutoSync) {
+        this.autoSyncPausedByScroll = false;
+        this.syncToCurrentTime({ forceScroll: true, behavior: 'auto' });
+      }
     }
   }
 
@@ -749,9 +1606,39 @@ export class RadarDrawer {
     this.searchInputEl.placeholder = t('radarSearchPlaceholder', {}, lang);
     this.filterButtons.all.textContent = t('filterAll', {}, lang);
     this.filterButtons.top.textContent = t('filterTop', {}, lang);
-    this.filterButtons.hearted.textContent = t('filterHearted', {}, lang);
+    setIconAndText(this.filterButtons.hearted, 'heart', t('filterHearted', {}, lang), { size: 12 });
     this.filterButtons.chrono.textContent = t('filterChrono', {}, lang);
-    this.jumpHypeBtnEl.textContent = t('jumpNextHype', {}, lang);
+    setIconAndText(this.followVideoBtnEl, 'crosshair', t('radarFollowVideoBtn', {}, lang), { size: 12 });
+    setIconAndText(this.jumpHypeBtnEl, 'flame', t('jumpNextHype', {}, lang), { size: 14 });
+
+    setIconAndText(this.tabCommentsBtn, 'messageSquare', t('radarTabComments', {}, lang), { size: 13 });
+    setIconAndText(this.tabCutsBtn, 'scissors', t('radarTabCuts', {}, lang), { size: 13 });
+
+    const editorEnabled = this.settings.editorModeEnabled !== false;
+    this.tabsWrapEl.hidden = !editorEnabled;
+    if (!editorEnabled && this.activeTab === 'cuts') {
+      this._switchTab('comments');
+    }
+
+    this.edTopLabel.textContent = t('editorTopLabel', {}, lang);
+    this.edFpsLabel.textContent = t('editorFpsLabel', {}, lang);
+    this.edPreLabel.textContent = t('editorPreLabel', {}, lang);
+    this.edPostLabel.textContent = t('editorPostLabel', {}, lang);
+    this.edSortOptChrono.textContent = t('editorSortChrono', {}, lang);
+    this.edSortOptHype.textContent = t('editorSortHype', {}, lang);
+    this.edIncludeIntroText.textContent = t('editorIncludeIntroLabel', {}, lang);
+
+    this.edTopSelect.value = String(this.settings.editorTopCount || 20);
+    this.edFpsSelect.value = String(this.settings.editorFps || 30);
+    this.edPreInput.value = String(this.settings.editorPreRollSec ?? 10);
+    this.edPostInput.value = String(this.settings.editorPostRollSec ?? 20);
+    this.edSortSelect.value = this.settings.editorSortBy === 'hype' ? 'hype' : 'chrono';
+    this.edIncludeIntroCheck.checked = this.settings.editorIncludeIntroChapter !== false;
+
+    setIconAndText(this.btnCopyChapters, 'copy', t('editorCopyChaptersBtn', {}, lang), { size: 13 });
+    setIconAndText(this.btnExportEdl, 'scissors', t('editorEdlBtn', {}, lang), { size: 13 });
+    setIconAndText(this.btnExportXml, 'download', t('editorXmlBtn', {}, lang), { size: 13 });
+    setIconAndText(this.btnExportCsv, 'download', t('editorCsvBtn', {}, lang), { size: 13 });
 
     this._syncFilterButtons();
     this._syncButtonVisibility();
@@ -768,6 +1655,58 @@ export class RadarDrawer {
     for (const [key, btn] of Object.entries(this.filterButtons)) {
       btn.classList.toggle('cc-active', key === this.activeFilter);
     }
+    this.followVideoBtnEl?.classList.toggle('cc-active', Boolean(this.settings.radarAutoSync));
+    this._syncResumeButton();
+  }
+
+  _toggleAutoSync() {
+    const nextSync = !Boolean(this.settings.radarAutoSync);
+    this.settings = { ...this.settings, radarAutoSync: nextSync };
+    this.autoSyncPausedByScroll = false;
+
+    if (nextSync && this.activeFilter === 'top') {
+      this.activeFilter = 'chrono';
+    }
+
+    this._syncFilterButtons();
+    this.onSaveSettings?.({ radarAutoSync: nextSync });
+
+    if (this.drawerOpen && this.activeTab === 'comments') {
+      if (this.activeFilter === 'chrono' && nextSync) {
+        this._renderList();
+      }
+      if (nextSync) {
+        this.syncToCurrentTime({ forceScroll: true, behavior: 'smooth' });
+      } else {
+        this._clearActiveHighlight();
+      }
+    }
+  }
+
+  _syncResumeButton() {
+    if (!this.resumeSyncBtnEl) return;
+    const shouldShow =
+      this.drawerOpen &&
+      this.activeTab === 'comments' &&
+      Boolean(this.settings.radarAutoSync) &&
+      this.autoSyncPausedByScroll &&
+      !this.searchQuery &&
+      this.activeFilter !== 'top';
+
+    if (!shouldShow) {
+      this.resumeSyncBtnEl.hidden = true;
+      return;
+    }
+
+    const lang = this.settings.language || 'pt-BR';
+    const timeStr = formatTimestamp(this.lastVideoTimeSec || 0);
+    setIconAndText(
+      this.resumeSyncBtnEl,
+      'crosshair',
+      t('radarResumeSyncBtn', { time: timeStr }, lang),
+      { size: 13 }
+    );
+    this.resumeSyncBtnEl.hidden = false;
   }
 
   _updateCountBadges() {
@@ -786,14 +1725,25 @@ export class RadarDrawer {
       this.playerEl.appendChild(this.hostEl);
     }
     this.drawerOpen = true;
+    this._updateDrawerBounds();
     this.backdropEl.classList.add('cc-open');
     this.drawerEl.classList.add('cc-open');
-    this._renderList();
-    setTimeout(() => {
-      if (!this.destroyed && this.drawerOpen) {
-        this.searchInputEl?.focus();
+    if (this.activeTab === 'cuts') {
+      this._renderCutsList();
+    } else {
+      this._renderList();
+      if (this.settings.radarAutoSync) {
+        this.autoSyncPausedByScroll = false;
+        this.syncToCurrentTime({ forceScroll: true, behavior: 'auto' });
+      } else {
+        this._syncResumeButton();
+        setTimeout(() => {
+          if (!this.destroyed && this.drawerOpen && this.activeTab === 'comments') {
+            this.searchInputEl?.focus();
+          }
+        }, 60);
       }
-    }, 60);
+    }
   }
 
   close() {
@@ -815,14 +1765,121 @@ export class RadarDrawer {
     return this.drawerOpen;
   }
 
-  _shouldBlur(entry) {
-    if (this.settings.spoilerBlurEnabled && entry.timestampSec > (this.videoEl?.currentTime || 0)) {
-      return true;
-    }
+  _isKeywordSpoiler(entry) {
     const kws = this.settings.spoilerKeywords;
     if (!Array.isArray(kws) || kws.length === 0) return false;
     const text = `${entry.text || ''} ${entry.fullText || ''}`.toLowerCase();
     return kws.some((kw) => kw && text.includes(String(kw).toLowerCase()));
+  }
+
+  _shouldBlur(entry, currentTimeSec = this.lastVideoTimeSec) {
+    if (this.settings.spoilerBlurEnabled && entry.timestampSec > (currentTimeSec || 0) + 1) {
+      return true;
+    }
+    return this._isKeywordSpoiler(entry);
+  }
+
+  _clearActiveHighlight() {
+    if (this.activeRenderedIndex >= 0 && this.renderedRows[this.activeRenderedIndex]) {
+      const oldRow = this.renderedRows[this.activeRenderedIndex];
+      oldRow.card.classList.remove('cc-radar-item--active');
+      oldRow.nowBadge?.remove();
+      oldRow.nowBadge = null;
+    }
+    this.activeRenderedIndex = -1;
+  }
+
+  /**
+   * Receives throttled playback timeupdates (and immediate seeked events) from main.js.
+   * Performs zero list DOM work when drawer is closed.
+   * @param {number} currentTimeSec
+   * @param {{ isSeek?: boolean }} [meta]
+   */
+  updatePlaybackTime(currentTimeSec, { isSeek = false } = {}) {
+    if (this.destroyed || !Number.isFinite(currentTimeSec)) return;
+    this.lastVideoTimeSec = currentTimeSec;
+
+    if (isSeek && this.autoSyncPausedByScroll) {
+      this.autoSyncPausedByScroll = false;
+    }
+
+    if (!this.drawerOpen || this.activeTab !== 'comments') {
+      return;
+    }
+
+    this._updateSpoilerStates(currentTimeSec);
+    if (this.autoSyncPausedByScroll) {
+      this._syncResumeButton();
+    }
+
+    if (this.settings.radarAutoSync) {
+      this.syncToCurrentTime({
+        forceScroll: isSeek,
+        behavior: isSeek ? 'smooth' : 'smooth'
+      });
+    }
+  }
+
+  _updateSpoilerStates(currentTimeSec) {
+    if (!this.renderedRows || this.renderedRows.length === 0) return;
+    const lang = this.settings.language || 'pt-BR';
+    for (const row of this.renderedRows) {
+      if (row.manuallyRevealed) continue;
+      const shouldBlur = this._shouldBlur(row.entry, currentTimeSec);
+      if (shouldBlur !== row.isBlurred) {
+        row.isBlurred = shouldBlur;
+        row.body.classList.toggle('cc-blur', shouldBlur);
+        row.body.title = shouldBlur ? t('spoilerHiddenText', {}, lang) : '';
+      }
+    }
+  }
+
+  _setActiveHighlightIndex(nextIdx) {
+    if (nextIdx === this.activeRenderedIndex) return;
+    this._clearActiveHighlight();
+    if (nextIdx >= 0 && this.renderedRows[nextIdx]) {
+      const row = this.renderedRows[nextIdx];
+      row.card.classList.add('cc-radar-item--active');
+      const badge = document.createElement('span');
+      badge.className = 'cc-now-badge';
+      badge.textContent = t('radarNowBadge', {}, this.settings.language);
+      row.timeWrap.insertAdjacentElement('afterend', badge);
+      row.nowBadge = badge;
+      this.activeRenderedIndex = nextIdx;
+    }
+  }
+
+  syncToCurrentTime({ forceScroll = false, behavior = 'smooth' } = {}) {
+    if (!this.drawerOpen || this.activeTab !== 'comments') return;
+    if (!this.settings.radarAutoSync || this.activeFilter === 'top') return;
+    if (this.renderedRows.length === 0) {
+      this._clearActiveHighlight();
+      return;
+    }
+
+    const nextIdx = findActiveTimelineIndex(this.renderedItems, this.lastVideoTimeSec, 1.5);
+    const indexChanged = nextIdx !== this.activeRenderedIndex;
+
+    if (indexChanged) {
+      this._setActiveHighlightIndex(nextIdx);
+    }
+
+    if (
+      nextIdx >= 0 &&
+      !this.searchQuery &&
+      !this.autoSyncPausedByScroll &&
+      (indexChanged || forceScroll)
+    ) {
+      const targetRow = this.renderedRows[nextIdx];
+      if (targetRow?.card) {
+        const containerHeight = this.listEl.clientHeight || 300;
+        const targetTop = Math.max(0, targetRow.card.offsetTop - Math.round(containerHeight * 0.28));
+        this._programmaticScrollUntil = performance.now() + 600;
+        this.listEl.scrollTo({ top: targetTop, behavior });
+      }
+    }
+
+    this._syncResumeButton();
   }
 
   _getFilteredEntries() {
@@ -858,18 +1915,30 @@ export class RadarDrawer {
     }
 
     const items = this._getFilteredEntries();
+    this.renderedItems = items;
+    this.renderedRows = [];
+    this.activeRenderedIndex = -1;
+
     if (items.length === 0) {
       const empty = document.createElement('div');
       empty.className = 'cc-empty';
       empty.textContent = t('radarEmpty', {}, this.settings.language);
       this.listEl.appendChild(empty);
+      this._syncResumeButton();
       return;
     }
 
+    const currentTimeSec = Number.isFinite(this.videoEl?.currentTime)
+      ? this.videoEl.currentTime
+      : this.lastVideoTimeSec;
+    this.lastVideoTimeSec = currentTimeSec;
+    const lang = this.settings.language || 'pt-BR';
+
     const frag = document.createDocumentFragment();
     for (const entry of items) {
-      const card = document.createElement('button');
-      card.type = 'button';
+      const card = document.createElement('div');
+      card.setAttribute('role', 'button');
+      card.tabIndex = 0;
       card.className = 'cc-item';
 
       const top = document.createElement('div');
@@ -896,27 +1965,101 @@ export class RadarDrawer {
 
       const meta = document.createElement('span');
       meta.className = 'cc-item-meta';
-      const metaParts = [];
-      if (entry.isPinned) metaParts.push('📌');
-      if (entry.isCreatorHearted) metaParts.push('❤️');
-      if (entry.likes > 0) metaParts.push(`👍 ${entry.likesFormatted || entry.likes}`);
-      meta.textContent = metaParts.join(' ');
+      if (entry.isPinned) {
+        const pinSvg = createSvgIcon('pin', { size: 12 });
+        if (pinSvg) meta.appendChild(pinSvg);
+      }
+      if (entry.isCreatorHearted) {
+        const heartWrap = document.createElement('span');
+        heartWrap.className = 'cc-meta-chip cc-meta-heart';
+        const heartSvg = createSvgIcon('heart', { size: 12 });
+        if (heartSvg) heartWrap.appendChild(heartSvg);
+        meta.appendChild(heartWrap);
+      }
+
+      const likeBtn = this._createRadarLikeBtn(entry, lang);
+      meta.appendChild(likeBtn);
 
       top.appendChild(time);
       top.appendChild(author);
-      if (meta.textContent) top.appendChild(meta);
+      top.appendChild(meta);
 
+      const isBlurred = this._shouldBlur(entry, currentTimeSec);
       const body = document.createElement('p');
       body.className = 'cc-item-text';
-      if (this._shouldBlur(entry)) body.classList.add('cc-blur');
+      if (isBlurred) {
+        body.classList.add('cc-blur');
+        body.title = t('spoilerHiddenText', {}, lang);
+      }
       body.textContent = entry.text || '';
+
+      const foot = document.createElement('div');
+      foot.className = 'cc-item-foot';
+
+      const replyBtn = document.createElement('button');
+      replyBtn.type = 'button';
+      replyBtn.className = 'cc-item-action-btn';
+      replyBtn.title = t('openCommentBtn', {}, lang);
+      setIconAndText(replyBtn, 'reply', t('openCommentBtn', {}, lang), { size: 11 });
+      replyBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        this.onOpenComment?.(entry, { reply: true });
+      });
+      foot.appendChild(replyBtn);
+
+      if (this.settings.screenshotEnabled !== false) {
+        const shotBtn = document.createElement('button');
+        shotBtn.type = 'button';
+        shotBtn.className = 'cc-item-action-btn';
+        shotBtn.title = t('screenshotBtnTooltip', {}, lang);
+        setIconAndText(shotBtn, 'camera', t('capturePrintBtn', {}, lang), { size: 11 });
+        shotBtn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          this.onCaptureScreenshot?.(entry);
+        });
+        foot.appendChild(shotBtn);
+      }
 
       card.appendChild(top);
       card.appendChild(body);
+      card.appendChild(foot);
 
-      card.addEventListener('click', () => {
+      const rowRecord = {
+        entry,
+        card,
+        body,
+        timeWrap: time,
+        nowBadge: null,
+        isBlurred,
+        manuallyRevealed: false
+      };
+      const rowIndex = this.renderedRows.length;
+      this.renderedRows.push(rowRecord);
+
+      const handleCardAction = () => {
+        if (rowRecord.isBlurred && !rowRecord.manuallyRevealed) {
+          rowRecord.manuallyRevealed = true;
+          rowRecord.isBlurred = false;
+          rowRecord.body.classList.remove('cc-blur');
+          rowRecord.body.title = '';
+          return;
+        }
         if (this.videoEl && Number.isFinite(entry.timestampSec)) {
-          this.videoEl.currentTime = Math.max(0, entry.timestampSec - 1);
+          const targetTime = Math.max(0, entry.timestampSec - 1);
+          this.videoEl.currentTime = targetTime;
+          this.lastVideoTimeSec = targetTime;
+          this.autoSyncPausedByScroll = false;
+          if (this.activeFilter !== 'top') {
+            this._setActiveHighlightIndex(rowIndex);
+          }
+          this._syncResumeButton();
+        }
+      };
+      card.addEventListener('click', handleCardAction);
+      card.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter' || ev.key === ' ') {
+          ev.preventDefault();
+          handleCardAction();
         }
       });
 
@@ -924,6 +2067,261 @@ export class RadarDrawer {
     }
 
     this.listEl.appendChild(frag);
+    if (this.settings.radarAutoSync && this.activeFilter !== 'top') {
+      this.syncToCurrentTime({ forceScroll: false });
+    } else {
+      this._syncResumeButton();
+    }
+  }
+
+  _createRadarLikeBtn(entry, lang) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'cc-item-like-btn';
+    btn.dataset.commentId = entry.commentId || entry.id || '';
+    this._renderRadarLikeBtnState(btn, entry, lang);
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      this.onToggleLike?.(entry);
+    });
+    return btn;
+  }
+
+  _renderRadarLikeBtnState(btn, state, lang) {
+    const liked = Boolean(state.isLiked);
+    btn.classList.toggle('cc-liked', liked);
+    const label = liked ? t('unlikeBtnTooltip', {}, lang) : t('likeBtnTooltip', {}, lang);
+    btn.title = label;
+    btn.setAttribute('aria-label', label);
+    btn.setAttribute('aria-pressed', liked ? 'true' : 'false');
+    const countText = Number(state.likes) > 0 ? String(state.likesFormatted || state.likes) : '';
+    setIconAndText(btn, 'thumbsUp', countText, { size: 12 });
+  }
+
+  syncCommentLikeState(commentId, state) {
+    if (this.destroyed || !commentId || !this.shadow) return;
+    const lang = this.settings.language || 'pt-BR';
+    for (const btn of this.shadow.querySelectorAll('.cc-item-like-btn')) {
+      if (btn.dataset.commentId !== commentId) continue;
+      this._renderRadarLikeBtnState(btn, state, lang);
+    }
+  }
+
+  _rebuildCuts() {
+    const duration = Number.isFinite(this.videoEl?.duration) && this.videoEl.duration > 0
+      ? this.videoEl.duration
+      : null;
+
+    const detected = detectHighlightCuts(this.entries, {
+      peakWindowSec: this.settings.editorPeakWindowSec || 25,
+      minPeakGapSec: this.settings.editorMinPeakGapSec || 60,
+      topCount: this.settings.editorTopCount || 20,
+      sortBy: this.settings.editorSortBy || 'chrono',
+      preRollSec: this.settings.editorPreRollSec ?? 10,
+      postRollSec: this.settings.editorPostRollSec ?? 20,
+      videoDuration: duration
+    });
+
+    this.cuts = detected.map((cut) => {
+      const override = this.cutOverrides.get(Math.round(cut.timestampSec));
+      if (!override) return cut;
+      return {
+        ...cut,
+        selected: override.selected ?? cut.selected,
+        suggestedTitle: override.suggestedTitle ?? cut.suggestedTitle
+      };
+    });
+
+    if (this.drawerOpen && this.activeTab === 'cuts') {
+      this._renderCutsList();
+    }
+  }
+
+  _renderCutsList() {
+    while (this.cutsListEl.firstChild) {
+      this.cutsListEl.removeChild(this.cutsListEl.firstChild);
+    }
+
+    const lang = this.settings.language || 'pt-BR';
+    if (!this.cuts || this.cuts.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'cc-empty';
+      empty.textContent = t('editorEmpty', {}, lang);
+      this.cutsListEl.appendChild(empty);
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    for (const cut of this.cuts) {
+      const card = document.createElement('div');
+      card.className = 'cc-cut-card';
+      if (cut.selected === false) {
+        card.classList.add('cc-cut-unchecked');
+      }
+
+      const top = document.createElement('div');
+      top.className = 'cc-cut-top';
+
+      const check = document.createElement('input');
+      check.type = 'checkbox';
+      check.className = 'cc-cut-check';
+      check.checked = cut.selected !== false;
+      check.addEventListener('change', () => {
+        cut.selected = check.checked;
+        card.classList.toggle('cc-cut-unchecked', !cut.selected);
+        const key = Math.round(cut.timestampSec);
+        const prev = this.cutOverrides.get(key) || {};
+        this.cutOverrides.set(key, { ...prev, selected: cut.selected });
+      });
+
+      const seekBtn = document.createElement('button');
+      seekBtn.type = 'button';
+      seekBtn.className = 'cc-cut-seek';
+      seekBtn.textContent = cut.timestampFormatted;
+      seekBtn.addEventListener('click', () => {
+        if (this.videoEl && Number.isFinite(cut.timestampSec)) {
+          this.videoEl.currentTime = Math.max(0, cut.timestampSec - 1);
+        }
+      });
+
+      const rangeEl = document.createElement('span');
+      rangeEl.className = 'cc-cut-range';
+      rangeEl.textContent = t(
+        'editorCutRange',
+        { inTime: formatTimestamp(cut.inSec), outTime: formatTimestamp(cut.outSec) },
+        lang
+      );
+
+      const statsEl = document.createElement('span');
+      statsEl.className = 'cc-cut-stats';
+      const cmtBadge = document.createElement('span');
+      cmtBadge.className = 'cc-meta-chip';
+      setIconAndText(cmtBadge, 'messageSquare', String(cut.commentCount), { size: 11 });
+      statsEl.appendChild(cmtBadge);
+      if (cut.totalLikes > 0) {
+        const likesBadge = document.createElement('span');
+        likesBadge.className = 'cc-meta-chip';
+        setIconAndText(likesBadge, 'thumbsUp', String(cut.totalLikes), { size: 11 });
+        statsEl.appendChild(likesBadge);
+      }
+
+      top.appendChild(check);
+      top.appendChild(seekBtn);
+      top.appendChild(rangeEl);
+      top.appendChild(statsEl);
+
+      const titleInput = document.createElement('input');
+      titleInput.type = 'text';
+      titleInput.className = 'cc-cut-title-input';
+      titleInput.value = cut.suggestedTitle || '';
+      titleInput.addEventListener('keydown', (ev) => ev.stopPropagation());
+      titleInput.addEventListener('input', () => {
+        cut.suggestedTitle = titleInput.value;
+        const key = Math.round(cut.timestampSec);
+        const prev = this.cutOverrides.get(key) || {};
+        this.cutOverrides.set(key, { ...prev, suggestedTitle: cut.suggestedTitle });
+      });
+
+      card.appendChild(top);
+      card.appendChild(titleInput);
+
+      const topComment = cut.topComments?.[0];
+      const showSummaryBtn = this.settings.peakSummaryEnabled !== false;
+      if (topComment?.cleanText || showSummaryBtn) {
+        const foot = document.createElement('div');
+        foot.className = 'cc-cut-foot';
+
+        const sub = document.createElement('div');
+        sub.className = 'cc-cut-sub';
+        sub.textContent = topComment?.cleanText ? `${topComment.author}: ${topComment.cleanText}` : '';
+        foot.appendChild(sub);
+
+        if (showSummaryBtn) {
+          const sumBtn = document.createElement('button');
+          sumBtn.type = 'button';
+          sumBtn.className = 'cc-cut-summary-btn';
+          sumBtn.textContent = t('viewSummaryBtn', {}, lang);
+          sumBtn.addEventListener('click', () => {
+            this.onOpenPeakSummary?.(cut);
+          });
+          foot.appendChild(sumBtn);
+        }
+
+        card.appendChild(foot);
+      }
+
+      frag.appendChild(card);
+    }
+
+    this.cutsListEl.appendChild(frag);
+  }
+
+  _downloadTextFile(content, filename, mimeType) {
+    const blob = new Blob([content], { type: mimeType });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = filename;
+    a.style.display = 'none';
+    document.body.appendChild(a);
+    a.click();
+    a.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1500);
+  }
+
+  async _handleExport(kind) {
+    const lang = this.settings.language || 'pt-BR';
+    const selectedCuts = this.cuts.filter((c) => c.selected !== false);
+    if (selectedCuts.length === 0) {
+      this.onToast?.(t('toastNoCutsSelected', {}, lang));
+      return;
+    }
+
+    const safeVid = String(this.videoId || 'video').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || 'video';
+    const titleNode =
+      document.querySelector('h1.ytd-watch-metadata yt-formatted-string') ||
+      document.querySelector('#title h1 yt-formatted-string');
+    const videoTitle =
+      titleNode?.textContent?.trim() ||
+      document.title.replace(/\s*-\s*YouTube$/i, '').trim() ||
+      `ChronoChat ${safeVid}`;
+    const fps = Number(this.settings.editorFps) || 30;
+    const duration = Number.isFinite(this.videoEl?.duration) ? this.videoEl.duration : 0;
+
+    if (kind === 'chapters') {
+      const chapters = exportYouTubeChapters(selectedCuts, {
+        includeIntro: this.settings.editorIncludeIntroChapter !== false,
+        introLabel: t('editorIntroDefault', {}, lang)
+      });
+      try {
+        await navigator.clipboard.writeText(chapters);
+        this.onToast?.(t('toastChaptersCopied', {}, lang));
+      } catch {
+        this._downloadTextFile(chapters, `chronochat-${safeVid}-chapters.txt`, 'text/plain;charset=utf-8');
+        this.onToast?.(t('toastCutExported', { format: 'TXT' }, lang));
+      }
+      return;
+    }
+
+    if (kind === 'edl') {
+      const edl = exportCmx3600Edl(selectedCuts, { title: videoTitle, fps });
+      this._downloadTextFile(edl, `chronochat-${safeVid}-cuts.edl`, 'text/plain;charset=utf-8');
+      this.onToast?.(t('toastCutExported', { format: 'EDL' }, lang));
+      return;
+    }
+
+    if (kind === 'xml') {
+      const xml = exportFcp7Xml(selectedCuts, { title: videoTitle, fps, videoDuration: duration });
+      this._downloadTextFile(xml, `chronochat-${safeVid}-cuts.xml`, 'application/xml;charset=utf-8');
+      this.onToast?.(t('toastCutExported', { format: 'XML' }, lang));
+      return;
+    }
+
+    if (kind === 'csv') {
+      const csv = exportCutsCsv(selectedCuts);
+      this._downloadTextFile(csv, `chronochat-${safeVid}-cuts.csv`, 'text/csv;charset=utf-8');
+      this.onToast?.(t('toastCutExported', { format: 'CSV' }, lang));
+    }
   }
 
   /**
@@ -936,6 +2334,7 @@ export class RadarDrawer {
     document.removeEventListener('fullscreenchange', this._onFullscreenChange);
     this._controlsObserver?.disconnect();
     this._commentsObserver?.disconnect();
+    this._resizeObserver?.disconnect();
     if (this._quickTimerId !== null) {
       clearInterval(this._quickTimerId);
       this._quickTimerId = null;

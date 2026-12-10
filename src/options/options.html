@@ -3,46 +3,71 @@
 <head>
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
-  <title>ChronoChat for YouTube — Personalização Completa</title>
+  <title>ChronoChat for YouTube: Configurações</title>
   <link rel="stylesheet" href="./options.css">
 </head>
 <body>
   <div class="app-shell">
-    <!-- Top Bar -->
     <header class="topbar">
       <div class="topbar-brand">
         <img src="../../assets/icons/icon48.png" alt="" width="30" height="30" class="brand-logo">
         <div>
           <h1>ChronoChat for YouTube</h1>
-          <p id="options-subtitle" class="subtitle">Personalização extrema em tempo real</p>
+          <p id="options-subtitle" class="subtitle">Configurações de exibição e filtros</p>
         </div>
       </div>
       <div class="topbar-right">
-        <span id="saved-toast" class="saved-toast" hidden>Salvo ✓</span>
+        <span id="saved-toast" class="saved-toast" hidden>
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polyline points="20 6 9 17 4 12"/>
+          </svg>
+          <span id="saved-toast-text" data-i18n="savedNotice">Salvo</span>
+        </span>
         <div class="lang-switch">
-          <button type="button" id="opt-lang-pt" class="lang-btn">🇧🇷 PT-BR</button>
-          <button type="button" id="opt-lang-en" class="lang-btn">🇺🇸 EN</button>
+          <button type="button" id="opt-lang-pt" class="lang-btn">PT-BR</button>
+          <button type="button" id="opt-lang-en" class="lang-btn">EN</button>
         </div>
       </div>
     </header>
 
     <div class="workspace">
-      <!-- Sidebar Tabs -->
       <nav class="sidebar" aria-label="Options Navigation">
         <button type="button" class="nav-tab active" data-tab="appearance">
-          <span>🎨</span> <span data-i18n="tabAppearance">Aparência &amp; Temas</span>
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="13.5" cy="6.5" r=".5" fill="currentColor"/><circle cx="17.5" cy="10.5" r=".5" fill="currentColor"/><circle cx="8.5" cy="7.5" r=".5" fill="currentColor"/><circle cx="6.5" cy="12.5" r=".5" fill="currentColor"/>
+            <path d="M12 2C6.5 2 2 6.5 2 12s4.5 10 10 10c.926 0 1.648-.746 1.648-1.688 0-.437-.18-.835-.437-1.125-.29-.289-.438-.652-.438-1.125a1.64 1.64 0 0 1 1.668-1.668h1.996c3.051 0 5.555-2.503 5.555-5.554C21.965 6.012 17.461 2 12 2z"/>
+          </svg>
+          <span data-i18n="tabAppearance">Aparência e temas</span>
         </button>
         <button type="button" class="nav-tab" data-tab="behavior">
-          <span>⚡</span> <span data-i18n="tabBehavior">Comportamento &amp; Sync</span>
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
+          </svg>
+          <span data-i18n="tabBehavior">Comportamento e sync</span>
         </button>
         <button type="button" class="nav-tab" data-tab="filters">
-          <span>🛡️</span> <span data-i18n="tabFilters">Filtros &amp; Anti-Spoiler</span>
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10z"/>
+          </svg>
+          <span data-i18n="tabFilters">Filtros e anti-spoiler</span>
         </button>
         <button type="button" class="nav-tab" data-tab="extras">
-          <span>🔥</span> <span data-i18n="tabExtras">Extras &amp; Heatmap</span>
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M8.5 14.5A2.5 2.5 0 0 0 11 12c0-1.38-.5-2-1-3-1.072-2.143-.224-4.054 2-6 .5 2.5 2 4.9 4 6.5 2 1.6 3 3.5 3 5.5a7 7 0 1 1-14 0c0-1.153.433-2.294 1-3a2.5 2.5 0 0 0 2.5 2.5z"/>
+          </svg>
+          <span data-i18n="tabExtras">Extras e heatmap</span>
         </button>
         <button type="button" class="nav-tab" data-tab="shortcuts">
-          <span>⌨️</span> <span data-i18n="tabShortcuts">Atalhos &amp; Backup</span>
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <rect x="2" y="5" width="20" height="14" rx="2"/><path d="M6 9h.01"/><path d="M10 9h.01"/><path d="M14 9h.01"/><path d="M18 9h.01"/><path d="M7 13h10"/>
+          </svg>
+          <span data-i18n="tabShortcuts">Atalhos e backup</span>
+        </button>
+        <button type="button" class="nav-tab" data-tab="about">
+          <svg viewBox="0 0 24 24" width="15" height="15" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M18 8h1a4 4 0 0 1 0 8h-1"/><path d="M2 8h16v9a4 4 0 0 1-4 4H6a4 4 0 0 1-4-4V8z"/><line x1="6" y1="1" x2="6" y2="4"/><line x1="10" y1="1" x2="10" y2="4"/><line x1="14" y1="1" x2="14" y2="4"/>
+          </svg>
+          <span data-i18n="tabAbout">Sobre e apoio</span>
         </button>
       </nav>
 
@@ -88,19 +113,31 @@
             <div class="grid-2">
               <div class="field-row">
                 <label for="opt-bg-color" data-i18n="bgColorLabel">Cor de fundo</label>
-                <input type="color" id="opt-bg-color">
+                <span class="color-field-wrap">
+                  <code id="hex-bg-color" class="color-hex">#0f121d</code>
+                  <input type="color" id="opt-bg-color">
+                </span>
               </div>
               <div class="field-row">
                 <label for="opt-text-color" data-i18n="textColorLabel">Cor do texto</label>
-                <input type="color" id="opt-text-color">
+                <span class="color-field-wrap">
+                  <code id="hex-text-color" class="color-hex">#f8fafc</code>
+                  <input type="color" id="opt-text-color">
+                </span>
               </div>
               <div class="field-row">
                 <label for="opt-accent-color" data-i18n="accentColorLabel">Cor de destaque</label>
-                <input type="color" id="opt-accent-color">
+                <span class="color-field-wrap">
+                  <code id="hex-accent-color" class="color-hex">#ff3b5c</code>
+                  <input type="color" id="opt-accent-color">
+                </span>
               </div>
               <div class="field-row">
                 <label for="opt-border-color" data-i18n="borderColorLabel">Cor da borda</label>
-                <input type="color" id="opt-border-color">
+                <span class="color-field-wrap">
+                  <code id="hex-border-color" class="color-hex">#ffffff</code>
+                  <input type="color" id="opt-border-color">
+                </span>
               </div>
             </div>
 
@@ -159,8 +196,8 @@
               <label class="check-item"><input type="checkbox" id="opt-show-author"> <span data-i18n="showAuthorLabel">Mostrar autor</span></label>
               <label class="check-item"><input type="checkbox" id="opt-show-likes"> <span data-i18n="showLikesLabel">Mostrar likes</span></label>
               <label class="check-item"><input type="checkbox" id="opt-show-ts"> <span data-i18n="showTimestampBadgeLabel">Mostrar tempo</span></label>
-              <label class="check-item"><input type="checkbox" id="opt-show-heart"> <span data-i18n="showCreatorHeartLabel">Mostrar ❤️ criador</span></label>
-              <label class="check-item"><input type="checkbox" id="opt-show-pinned"> <span data-i18n="showPinnedBadgeLabel">Mostrar 📌 fixado</span></label>
+              <label class="check-item"><input type="checkbox" id="opt-show-heart"> <span data-i18n="showCreatorHeartLabel">Mostrar coração do criador</span></label>
+              <label class="check-item"><input type="checkbox" id="opt-show-pinned"> <span data-i18n="showPinnedBadgeLabel">Mostrar comentário fixado</span></label>
             </div>
           </div>
 
@@ -224,9 +261,11 @@
               <input type="range" id="opt-base-duration" min="2" max="20" step="0.5">
             </div>
             <label class="toggle-row"><span data-i18n="dynamicReadingLabel">Tempo dinâmico de leitura</span><input type="checkbox" id="opt-dynamic-reading"></label>
-            <div class="slider-row">
-              <div class="slider-head"><label for="opt-wps" data-i18n="wordsPerSecondLabel">Palavras por segundo</label><span id="val-wps" class="val-pill">3.2</span></div>
-              <input type="range" id="opt-wps" min="1.5" max="8" step="0.1">
+            <div id="sub-dynamic-reading" class="sub-controls">
+              <div class="slider-row">
+                <div class="slider-head"><label for="opt-wps" data-i18n="wordsPerSecondLabel">Palavras por segundo</label><span id="val-wps" class="val-pill">3.2</span></div>
+                <input type="range" id="opt-wps" min="1.5" max="8" step="0.1">
+              </div>
             </div>
             <div class="slider-row">
               <div class="slider-head"><label for="opt-time-offset" data-i18n="timeOffsetLabel">Ajuste fino de offset</label><span id="val-time-offset" class="val-pill">0s</span></div>
@@ -297,18 +336,19 @@
             </label>
             <div class="grid-3">
               <div class="field-col">
-                <label for="opt-min-likes" data-i18n="minLikesLabel">Likes mínimos</label>
+                <label for="opt-min-likes" data-i18n="minLikesShortLabel">Curtidas mínimas</label>
                 <input type="number" id="opt-min-likes" min="0" step="1">
               </div>
               <div class="field-col">
-                <label for="opt-min-len" data-i18n="minTextLengthLabel">Mín. caracteres</label>
-                <input type="number" id="opt-min-len" min="0" step="1">
+                <label for="opt-min-chars" data-i18n="minTextCharsShortLabel">Mín. caracteres</label>
+                <input type="number" id="opt-min-chars" min="0" max="30" step="1">
               </div>
               <div class="field-col">
-                <label for="opt-max-len" data-i18n="maxTextLengthLabel">Máx. caracteres</label>
+                <label for="opt-max-len" data-i18n="maxTextCharsShortLabel">Máx. caracteres</label>
                 <input type="number" id="opt-max-len" min="0" step="10">
               </div>
             </div>
+            <p class="hint" data-i18n="minTextCharsHint"></p>
           </div>
 
           <div class="card">
@@ -325,7 +365,7 @@
               <button type="button" class="preset-chip" data-top="100">Top 100</button>
               <button type="button" class="preset-chip" data-top="200">Top 200</button>
             </div>
-            <label class="toggle-row"><span data-i18n="alwaysIncludeCreatorLabel">Sempre priorizar fixados e ❤️ do criador</span><input type="checkbox" id="opt-always-creator"></label>
+            <label class="toggle-row"><span data-i18n="alwaysIncludeCreatorLabel">Sempre priorizar fixados e coração do criador</span><input type="checkbox" id="opt-always-creator"></label>
             <label class="toggle-row"><span data-i18n="applyTopHeatmapRadarLabel">Aplicar limite Top X também ao Heatmap e Radar</span><input type="checkbox" id="opt-apply-top-hm"></label>
             <div class="slider-row">
               <div class="slider-head"><label for="opt-cooldown-sec" data-i18n="minOverlayCooldownLabel">Intervalo mínimo entre balões (cooldown)</label><span id="val-cooldown-sec" class="val-pill">0s</span></div>
@@ -336,10 +376,6 @@
           <div class="card">
             <h2 class="card-title" data-i18n="qualityFiltersTitle">Filtros Anti-Ruído &amp; Limpeza de Texto</h2>
             <label class="toggle-row"><span data-i18n="filterEmptyTimestampsLabel">Ignorar timestamps vazios</span><input type="checkbox" id="opt-filter-empty"></label>
-            <div class="slider-row">
-              <div class="slider-head"><label for="opt-min-chars" data-i18n="minCommentCharsLabel">Caracteres úteis mínimos além do tempo</label><span id="val-min-chars" class="val-pill">3</span></div>
-              <input type="range" id="opt-min-chars" min="0" max="30" step="1">
-            </div>
             <label class="toggle-row"><span data-i18n="filterBookmarkCommentsLabel">Ignorar marcações pessoais</span><input type="checkbox" id="opt-filter-bookmarks"></label>
             <label class="toggle-row"><span data-i18n="stripLeadingTimestampLabel">Remover timestamp repetido do início do texto</span><input type="checkbox" id="opt-strip-leading-ts"></label>
           </div>
@@ -347,6 +383,7 @@
           <div class="card">
             <h2 class="card-title" data-i18n="antiSpoilerTitle">Proteção Anti-Spoiler</h2>
             <label class="toggle-row"><span data-i18n="spoilerBlurToggle">Anti-Spoiler global</span><input type="checkbox" id="opt-spoiler-blur"></label>
+            <p class="hint" data-i18n="antiSpoilerTagsHint"></p>
             <div class="tag-input-row">
               <input type="text" id="input-spoiler-tag" data-i18n-placeholder="spoilerPlaceholder" placeholder="Ex: morre, plot twist...">
               <button type="button" id="btn-add-spoiler" class="btn-secondary" data-i18n="addTagBtn">Adicionar</button>
@@ -369,33 +406,39 @@
           <div class="card">
             <h2 class="card-title" data-i18n="timelineSectionTitle">Timeline / Barra de Progresso</h2>
             <label class="toggle-row"><span data-i18n="heatmapToggle">Mapa de calor na timeline</span><input type="checkbox" id="opt-hm-enabled"></label>
-            <label class="toggle-row"><span data-i18n="hideYoutubeHeatmapLabel">Ocultar heatmap nativo do YouTube</span><input type="checkbox" id="opt-hide-yt-heatmap"></label>
-            <div class="field-row">
-              <label for="opt-timeline-style" data-i18n="timelineStyleLabel">Estilo visual da timeline</label>
-              <select id="opt-timeline-style">
-                <option value="curve-only" data-i18n="styleCurveOnly">Apenas Curva (Limpo)</option>
-                <option value="markers-only" data-i18n="styleMarkersOnly">Apenas Marcadores Sutis</option>
-                <option value="full" data-i18n="styleFull">Completo</option>
-                <option value="disabled" data-i18n="styleDisabled">Desativado</option>
-              </select>
-            </div>
-            <label class="toggle-row"><span data-i18n="timelineUltraCleanLabel">Modo Ultra Limpo</span><input type="checkbox" id="opt-ultra-clean"></label>
-            <label class="toggle-row"><span data-i18n="heatmapTooltipLabel">Tooltip no hover</span><input type="checkbox" id="opt-hm-tooltip"></label>
-            <div class="field-row">
-              <label for="opt-hm-color" data-i18n="heatmapColorLabel">Cor do Heatmap</label>
-              <input type="color" id="opt-hm-color">
-            </div>
-            <div class="slider-row">
-              <div class="slider-head"><label for="opt-hm-height" data-i18n="heatmapHeightLabel">Altura do Heatmap</label><span id="val-hm-height" class="val-pill">24px</span></div>
-              <input type="range" id="opt-hm-height" min="14" max="48" step="2">
-            </div>
-            <div class="slider-row">
-              <div class="slider-head"><label for="opt-hm-opacity" data-i18n="heatmapOpacityLabel">Opacidade do Heatmap</label><span id="val-hm-opacity" class="val-pill">55%</span></div>
-              <input type="range" id="opt-hm-opacity" min="15" max="100" step="5">
-            </div>
-            <div class="slider-row">
-              <div class="slider-head"><label for="opt-marker-density" data-i18n="markerDensityLabel">Densidade de Marcadores</label><span id="val-marker-density" class="val-pill">3/5</span></div>
-              <input type="range" id="opt-marker-density" min="1" max="5" step="1">
+            <div id="sub-heatmap" class="sub-controls">
+              <label class="toggle-row"><span data-i18n="hideYoutubeHeatmapLabel">Ocultar heatmap nativo do YouTube</span><input type="checkbox" id="opt-hide-yt-heatmap"></label>
+              <div class="field-row">
+                <label for="opt-timeline-style" data-i18n="timelineStyleLabel">Estilo visual da timeline</label>
+                <select id="opt-timeline-style">
+                  <option value="curve-only" data-i18n="styleCurveOnly">Apenas Curva (Limpo)</option>
+                  <option value="markers-only" data-i18n="styleMarkersOnly">Apenas Marcadores Sutis</option>
+                  <option value="full" data-i18n="styleFull">Completo</option>
+                  <option value="disabled" data-i18n="styleDisabled">Desativado</option>
+                </select>
+              </div>
+              <label class="toggle-row"><span data-i18n="timelineUltraCleanLabel">Modo Ultra Limpo</span><input type="checkbox" id="opt-ultra-clean"></label>
+              <label class="toggle-row"><span data-i18n="heatmapTooltipLabel">Tooltip no hover</span><input type="checkbox" id="opt-hm-tooltip"></label>
+              <label class="toggle-row"><span data-i18n="peakSummaryEnabledLabel">Resumo de picos ao clicar no heatmap ou corte</span><input type="checkbox" id="opt-peak-summary"></label>
+              <div class="field-row">
+                <label for="opt-hm-color" data-i18n="heatmapColorLabel">Cor do Heatmap</label>
+                <span class="color-field-wrap">
+                  <code id="hex-hm-color" class="color-hex">#ff3b5c</code>
+                  <input type="color" id="opt-hm-color">
+                </span>
+              </div>
+              <div class="slider-row">
+                <div class="slider-head"><label for="opt-hm-height" data-i18n="heatmapHeightLabel">Altura do Heatmap</label><span id="val-hm-height" class="val-pill">24px</span></div>
+                <input type="range" id="opt-hm-height" min="14" max="48" step="2">
+              </div>
+              <div class="slider-row">
+                <div class="slider-head"><label for="opt-hm-opacity" data-i18n="heatmapOpacityLabel">Opacidade do Heatmap</label><span id="val-hm-opacity" class="val-pill">55%</span></div>
+                <input type="range" id="opt-hm-opacity" min="15" max="100" step="5">
+              </div>
+              <div class="slider-row">
+                <div class="slider-head"><label for="opt-marker-density" data-i18n="markerDensityLabel">Densidade de Marcadores</label><span id="val-marker-density" class="val-pill">3/5</span></div>
+                <input type="range" id="opt-marker-density" min="1" max="5" step="1">
+              </div>
             </div>
           </div>
 
@@ -403,27 +446,60 @@
             <h2 class="card-title" data-i18n="radarQuickTitle">Radar &amp; Botão Rápido</h2>
             <label class="toggle-row"><span data-i18n="radarButtonEnabledLabel">Botão de Radar no player</span><input type="checkbox" id="opt-radar-btn"></label>
             <label class="toggle-row"><span data-i18n="quickTimestampBtnEnabledLabel">Botão + Tempo nos comentários</span><input type="checkbox" id="opt-quick-ts-btn"></label>
+            <label class="toggle-row"><span data-i18n="editorModeEnabledLabel">Ativar aba Cortes (modo editor) na gaveta Radar</span><input type="checkbox" id="opt-editor-mode"></label>
           </div>
 
           <div class="card">
             <h2 class="card-title" data-i18n="hypeSoundTitle">Som Pop Hype</h2>
             <label class="toggle-row"><span data-i18n="hypeSoundEnabledLabel">Tocar som em Top Hype</span><input type="checkbox" id="opt-hype-sound"></label>
-            <div class="slider-row">
-              <div class="slider-head"><label for="opt-hype-volume" data-i18n="hypeSoundVolumeLabel">Volume</label><span id="val-hype-volume" class="val-pill">35%</span></div>
-              <input type="range" id="opt-hype-volume" min="5" max="100" step="5">
+            <div id="sub-hype-sound" class="sub-controls">
+              <div class="slider-row">
+                <div class="slider-head"><label for="opt-hype-volume" data-i18n="hypeSoundVolumeLabel">Volume</label><span id="val-hype-volume" class="val-pill">35%</span></div>
+                <input type="range" id="opt-hype-volume" min="5" max="100" step="5">
+              </div>
+              <div class="field-row">
+                <label for="opt-hype-threshold" data-i18n="hypeLikeThresholdLabel">Likes mínimos Top Hype</label>
+                <input type="number" id="opt-hype-threshold" min="1" step="5">
+              </div>
+              <button type="button" id="btn-test-sound" class="btn-secondary">
+                <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                  <polygon points="11 5 6 9 2 9 2 15 6 15 11 19 11 5"/><path d="M15.54 8.46a5 5 0 0 1 0 7.07"/><path d="M19.07 4.93a10 10 0 0 1 0 14.14"/>
+                </svg>
+                <span data-i18n="testSoundBtn">Testar som</span>
+              </button>
             </div>
-            <div class="field-row">
-              <label for="opt-hype-threshold" data-i18n="hypeLikeThresholdLabel">Likes mínimos Top Hype</label>
-              <input type="number" id="opt-hype-threshold" min="1" step="5">
+          </div>
+
+          <div class="card">
+            <h2 class="card-title" data-i18n="screenshotTitle">Captura de tela (print)</h2>
+            <label class="toggle-row"><span data-i18n="screenshotEnabledLabel">Ativar botão e atalho de captura</span><input type="checkbox" id="opt-screenshot-enabled"></label>
+            <div id="sub-screenshot" class="sub-controls">
+              <div class="field-row">
+                <label for="opt-screenshot-action" data-i18n="screenshotActionLabel">Ação ao capturar</label>
+                <select id="opt-screenshot-action">
+                  <option value="copy" data-i18n="screenshotActionCopy">Copiar para área de transferência</option>
+                  <option value="download" data-i18n="screenshotActionDownload">Baixar imagem</option>
+                  <option value="copy-and-download" data-i18n="screenshotActionBoth">Copiar e baixar imagem</option>
+                </select>
+              </div>
+              <div class="field-row">
+                <label for="opt-screenshot-format" data-i18n="screenshotFormatLabel">Formato da imagem</label>
+                <select id="opt-screenshot-format">
+                  <option value="png">PNG</option>
+                  <option value="jpeg">JPEG</option>
+                </select>
+              </div>
+              <p id="screenshot-clipboard-note" class="hint" data-i18n="screenshotClipboardNote"></p>
+              <label class="toggle-row"><span data-i18n="screenshotWatermarkLabel">Incluir rodapé com título e marca ChronoChat</span><input type="checkbox" id="opt-screenshot-watermark"></label>
             </div>
-            <button type="button" id="btn-test-sound" class="btn-secondary" data-i18n="testSoundBtn">🔊 Testar Som</button>
           </div>
         </section>
 
         <!-- TAB 5: Shortcuts & Backup -->
         <section class="tab-panel" data-panel="shortcuts">
           <div class="card">
-            <h2 class="card-title" data-i18n="shortcutsTitle">Atalhos de Teclado</h2>
+            <h2 class="card-title" data-i18n="shortcutsTitle">Atalhos de teclado</h2>
+            <p class="hint" data-i18n="shortcutClearHint"></p>
             <div class="field-row">
               <label for="sc-toggle-overlay" data-i18n="shortcutToggleOverlay">Ligar / desligar overlay</label>
               <input type="text" id="sc-toggle-overlay" class="shortcut-input" data-sc="toggleOverlay" readonly>
@@ -441,22 +517,27 @@
               <input type="text" id="sc-next-hype" class="shortcut-input" data-sc="nextHype" readonly>
             </div>
             <div class="field-row">
-              <label for="sc-prev-hype" data-i18n="shortcutPrevHype">Pico anterior de Hype</label>
+              <label for="sc-prev-hype" data-i18n="shortcutPrevHype">Pico anterior de comentários</label>
               <input type="text" id="sc-prev-hype" class="shortcut-input" data-sc="prevHype" readonly>
+            </div>
+            <div class="field-row">
+              <label for="sc-capture-screenshot" data-i18n="shortcutCaptureScreenshot">Capturar print do comentário</label>
+              <input type="text" id="sc-capture-screenshot" class="shortcut-input" data-sc="captureScreenshot" readonly>
             </div>
           </div>
 
           <div class="card">
-            <h2 class="card-title" data-i18n="backupTitle">Backup, Idioma &amp; Padrões</h2>
+            <h2 class="card-title" data-i18n="cacheTitle">Cache local (IndexedDB)</h2>
+            <div class="field-row">
+              <p id="cache-status-text" class="hint"></p>
+              <button type="button" id="btn-clear-cache" class="btn-secondary" data-i18n="clearCacheBtn">Limpar cache</button>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title" data-i18n="backupTitle">Backup e padrões</h2>
             <label class="toggle-row"><span data-i18n="enabledLabel">Ativar ChronoChat</span><input type="checkbox" id="opt-enabled"></label>
             <label class="toggle-row"><span data-i18n="debugModeToggle">Modo Debug (Console F12)</span><input type="checkbox" id="opt-debug"></label>
-            <div class="field-row">
-              <label for="opt-language" data-i18n="languageLabel">Idioma</label>
-              <select id="opt-language">
-                <option value="pt-BR">Português (Brasil)</option>
-                <option value="en">English</option>
-              </select>
-            </div>
 
             <div class="backup-actions">
               <button type="button" id="btn-export-json" class="btn-secondary" data-i18n="exportJsonBtn">Exportar Configurações (.json)</button>
@@ -468,32 +549,94 @@
             <button type="button" id="btn-reset-defaults" class="btn-danger" data-i18n="resetDefaultsBtn">Restaurar Padrões de Fábrica</button>
           </div>
         </section>
+
+        <!-- TAB 6: About & Support -->
+        <section class="tab-panel" data-panel="about">
+          <div class="card">
+            <div class="card-head">
+              <h2 class="card-title" data-i18n="aboutTitle">Sobre o ChronoChat</h2>
+              <span id="about-version-pill" class="pill-badge"></span>
+            </div>
+            <p class="about-copy" data-i18n="aboutDescription">Extensão gratuita, open source e sem anúncios. Todo o processamento acontece localmente no seu navegador.</p>
+            <div id="about-utility-links" class="support-links-grid"></div>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title" data-i18n="supportMethodsTitle">Apoiar o desenvolvimento</h2>
+            <div id="support-links-grid" class="support-links-grid"></div>
+          </div>
+
+          <div class="card" id="pix-support-card" hidden>
+            <div class="card-head">
+              <h2 class="card-title" id="pix-label-title">Pix (Brasil)</h2>
+              <span id="pix-copied-badge" class="pix-copied-badge" hidden data-i18n="pixCopiedNotice">Chave copiada</span>
+            </div>
+            <div class="pix-qr-row">
+              <div id="pix-qr-box" class="pix-qr-box"></div>
+              <div class="pix-qr-meta">
+                <p class="hint" data-i18n="pixQrHint">Escaneie com o app do banco para apoiar via Pix</p>
+                <div class="pix-box">
+                  <code id="pix-key-text" class="pix-key-text"></code>
+                  <button type="button" id="btn-copy-pix" class="btn-secondary">
+                    <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                      <rect x="9" y="9" width="13" height="13" rx="2" ry="2"/><path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
+                    </svg>
+                    <span data-i18n="copyPixBtn">Copiar chave Pix</span>
+                  </button>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
       </main>
 
       <!-- Live Interactive Preview Panel -->
-      <aside class="preview-pane">
+      <aside class="preview-pane" id="preview-pane">
         <div class="preview-card-shell">
           <div class="preview-header">
-            <h2 class="card-title" data-i18n="livePreviewTitle">Preview Interativo ao Vivo</h2>
-            <button type="button" id="btn-replay-anim" class="btn-mini">▶ Replay</button>
+            <h2 class="card-title" data-i18n="livePreviewTitle">Preview ao vivo</h2>
+            <button type="button" id="btn-replay-anim" class="btn-mini">
+              <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                <polygon points="6 4 20 12 6 20 6 4"/>
+              </svg>
+              <span>Replay</span>
+            </button>
           </div>
 
           <div class="mock-player" id="mock-player">
-            <div class="mock-video-bg">
-              <span class="mock-play-badge">16:9 HD</span>
-            </div>
-
-            <!-- Live Positioned Overlay Preview -->
             <div class="mock-stage" id="mock-stage">
+              <article class="mock-bubble mock-bubble-secondary" id="mock-bubble-secondary" hidden>
+                <div class="mock-bubble-head">
+                  <span class="mock-avatar" id="mock-avatar-2">YT</span>
+                  <span class="mock-ts" id="mock-ts-2">01:23:41</span>
+                  <span class="mock-author" id="mock-author-2">@PodListener</span>
+                </div>
+                <p class="mock-text" id="mock-text-2">
+                  Olha a reação nessa hora!
+                </p>
+              </article>
               <article class="mock-bubble" id="mock-bubble">
                 <div class="mock-bubble-head" id="mock-bubble-head">
                   <span class="mock-avatar" id="mock-avatar">CC</span>
                   <span class="mock-ts" id="mock-ts">01:23:45</span>
                   <span class="mock-author" id="mock-author">@ChronoFan</span>
                   <span class="mock-badges" id="mock-badges">
-                    <span id="mock-pinned">📌</span>
-                    <span id="mock-heart">❤️</span>
-                    <span id="mock-likes">👍 248</span>
+                    <span id="mock-pinned" class="mock-badge-item">
+                      <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M12 17v5"/><path d="M9 10.76a2 2 0 0 1-1.11 1.79l-1.78.9A2 2 0 0 0 5 15.24V16h14v-.76a2 2 0 0 0-1.11-1.79l-1.78-.9A2 2 0 0 1 15 10.76V7a1 1 0 0 1 1-1 2 2 0 0 0 0-4H8a2 2 0 0 0 0 4 1 1 0 0 1 1 1z"/>
+                      </svg>
+                    </span>
+                    <span id="mock-heart" class="mock-badge-item mock-heart-icon">
+                      <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>
+                      </svg>
+                    </span>
+                    <span id="mock-likes" class="mock-badge-item">
+                      <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                        <path d="M7 10v12"/><path d="M15 5.88 14 10h5.83a2 2 0 0 1 1.92 2.56l-2.33 8A2 2 0 0 1 17.5 22H4a2 2 0 0 1-2-2v-8a2 2 0 0 1 2-2h2.76a2 2 0 0 0 1.79-1.11L12 2a3.13 3.13 0 0 1 3 3.88z"/>
+                      </svg>
+                      <span>248</span>
+                    </span>
                   </span>
                 </div>
                 <p class="mock-text" id="mock-text">

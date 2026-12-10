@@ -182,7 +182,7 @@ export const DEFAULT_SETTINGS = Object.freeze({
   timeOffsetSec: 0,
   maxSimultaneous: 3,
   priorityMode: 'top-likes', // 'top-likes' | 'chronological' | 'random'
-  hideOnControlsHover: false,
+  hideOnControlsHover: true,
   hideOnPause: false,
   hideDuringAds: true,
   hoverToFreeze: true,
@@ -218,11 +218,26 @@ export const DEFAULT_SETTINGS = Object.freeze({
   heatmapOpacity: 55, // 15..100 (%)
   markerDensity: 3, // 1 (sparse clusters) .. 5 (dense)
   heatmapTooltipEnabled: true,
+  peakSummaryEnabled: true,
   radarButtonEnabled: true,
+  radarAutoSync: false,
   quickTimestampBtnEnabled: true,
   hypeSoundEnabled: false,
   hypeSoundVolume: 0.35,
   hypeLikeThreshold: 50,
+  screenshotEnabled: true,
+  screenshotAction: 'copy', // 'copy' | 'download' | 'copy-and-download'
+  screenshotWatermark: false,
+  screenshotFormat: 'png', // 'png' | 'jpeg'
+  editorModeEnabled: true,
+  editorTopCount: 20, // 5 | 10 | 15 | 20 | 30 | 50
+  editorFps: 30, // 24 | 25 | 29.97 | 30 | 60
+  editorPreRollSec: 10,
+  editorPostRollSec: 20,
+  editorSortBy: 'chrono', // 'chrono' | 'hype'
+  editorPeakWindowSec: 25,
+  editorMinPeakGapSec: 60,
+  editorIncludeIntroChapter: true,
 
   // Shortcuts
   shortcuts: {
@@ -230,7 +245,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
     toggleHeatmap: 'Alt+H',
     toggleRadar: 'Alt+R',
     nextHype: 'Alt+]',
-    prevHype: 'Alt+['
+    prevHype: 'Alt+[',
+    captureScreenshot: 'Alt+S'
   },
 
   // Localization & observability

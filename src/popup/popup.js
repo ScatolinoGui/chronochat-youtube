@@ -1,10 +1,19 @@
 /**
- * Popup controller for ChronoChat for YouTube (Stage 4).
- * Zero innerHTML — uses textContent and programmatic DOM only.
+ * Popup controller for ChronoChat for YouTube.
+ * Uses textContent and programmatic DOM only.
  */
 
+import {
+  createTab,
+  getExtensionUrl,
+  openOptionsPage,
+  queryTabs,
+  sendTabMessage
+} from '../shared/browser-compat.js';
 import { t } from '../shared/i18n.js';
 import { getSettings, saveSettings } from '../shared/storage.js';
+import { SUPPORT_LINKS } from '../shared/support-links.js';
+import { sanitizeHttpsUrl } from '../shared/timestamp-parser.js';
 
 const els = {
   tagline: document.getElementById('app-tagline'),
@@ -15,16 +24,19 @@ const els = {
   statusText: document.getElementById('status-text'),
   youtubeTotal: document.getElementById('youtube-total'),
   btnReload: document.getElementById('btn-reload'),
+  labelReload: document.getElementById('label-reload'),
   fetchControls: document.getElementById('fetch-controls'),
   btnLoadMore: document.getElementById('btn-load-more'),
   btnLoadAll: document.getElementById('btn-load-all'),
   btnStop: document.getElementById('btn-stop'),
   btnSimulate: document.getElementById('btn-simulate'),
+  labelSimulate: document.getElementById('label-simulate'),
   labelMode: document.getElementById('label-mode'),
   modeCards: Array.from(document.querySelectorAll('.mode-card')),
   labelPosition: document.getElementById('label-position'),
   btnResetPos: document.getElementById('btn-reset-pos'),
   posCells: Array.from(document.querySelectorAll('.pos-cell')),
+  customPosRow: document.getElementById('custom-pos-row'),
   customPosBadge: document.getElementById('custom-pos-badge'),
   labelTheme: document.getElementById('label-theme'),
   themeChips: Array.from(document.querySelectorAll('.theme-chip')),
@@ -49,7 +61,10 @@ const els = {
   topChips: Array.from(document.querySelectorAll('.top-chip')),
   chipTopAll: document.getElementById('chip-top-all'),
   btnOptions: document.getElementById('btn-options'),
-  githubLink: document.getElementById('github-link')
+  labelOptions: document.getElementById('label-options'),
+  githubLink: document.getElementById('github-link'),
+  btnSupport: document.getElementById('btn-support'),
+  labelSupport: document.getElementById('label-support')
 };
 
 let currentSettings = null;
@@ -66,11 +81,11 @@ function debouncedSave(partial) {
 
 function applyLabels(lang) {
   els.tagline.textContent = t('tagline', {}, lang);
-  els.btnReload.textContent = t('reloadCommentsBtn', {}, lang);
+  els.labelReload.textContent = t('reloadCommentsBtn', {}, lang);
   els.btnLoadMore.textContent = t('loadMore500Btn', {}, lang);
   els.btnLoadAll.textContent = t('loadAllBtn', {}, lang);
   els.btnStop.textContent = t('stopLoadingBtn', {}, lang);
-  els.btnSimulate.textContent = t('simulateBalloonBtn', {}, lang);
+  els.labelSimulate.textContent = t('simulateBalloonBtn', {}, lang);
   els.labelMode.textContent = t('displayModeLabel', {}, lang);
 
   for (const card of els.modeCards) {
@@ -93,8 +108,15 @@ function applyLabels(lang) {
     : t('muteChannelToggle', {}, lang);
   els.labelTopLimit.textContent = t('topLimitPopupLabel', {}, lang);
   els.chipTopAll.textContent = t('topLimitAllChip', {}, lang);
-  els.btnOptions.textContent = t('openOptionsBtn', {}, lang);
+  els.labelOptions.textContent = t('openOptionsBtn', {}, lang);
   els.githubLink.textContent = t('githubLinkText', {}, lang);
+  els.labelSupport.textContent = t('supportLinkText', {}, lang);
+  const safeRepo = sanitizeHttpsUrl(SUPPORT_LINKS.githubRepo);
+  if (safeRepo) {
+    els.githubLink.href = safeRepo;
+  } else {
+    els.githubLink.hidden = true;
+  }
 }
 
 function syncControlsFromSettings(s) {
@@ -107,8 +129,7 @@ function syncControlsFromSettings(s) {
   }
 
   const isCustomPos = s.positionPreset === 'custom';
-  els.customPosBadge.hidden = !isCustomPos;
-  els.btnResetPos.hidden = !isCustomPos;
+  els.customPosRow.hidden = !isCustomPos;
   for (const cell of els.posCells) {
     cell.classList.toggle('active', !isCustomPos && cell.dataset.pos === s.positionPreset);
   }
@@ -172,36 +193,42 @@ function renderStatus(status) {
     els.youtubeTotal.hidden = true;
   }
 
+  const locale = lang === 'en' ? 'en-US' : 'pt-BR';
   const fetched = status.fetchedComments || 0;
   const validTs = status.validTimestampsCount ?? status.timestampEntriesCount ?? 0;
   const shownTs = status.displayedTimestampsCount ?? validTs;
   const topLimit = Number(status.topCommentsLimit ?? currentSettings?.topCommentsLimit ?? 0);
   const filteredNoise = status.filteredNoiseCount || 0;
 
+  const fmtFetched = fetched.toLocaleString(locale);
+  const fmtValidTs = validTs.toLocaleString(locale);
+  const fmtShownTs = shownTs.toLocaleString(locale);
+  const fmtFiltered = filteredNoise.toLocaleString(locale);
+
   els.statusText.title = filteredNoise > 0
-    ? t('statusFilteredNoiseHint', { filtered: filteredNoise }, lang)
+    ? t('statusFilteredNoiseHint', { filtered: fmtFiltered }, lang)
     : '';
 
   if (status.phase === 'muted' || status.channelMuted) {
-    els.statusText.textContent = t('statusMutedChannel', { channel: activeChannelName || '—' }, lang);
+    els.statusText.textContent = t('statusMutedChannel', { channel: activeChannelName || '-' }, lang);
   } else if (status.phase === 'disabled') {
     els.statusText.textContent = t('statusCommentsDisabled', {}, lang);
   } else if (status.phase === 'error') {
     els.statusText.textContent = t('statusError', { reason: status.reason || 'Error' }, lang);
   } else if (status.phase === 'fallback') {
-    els.statusText.textContent = t('statusFallbackDom', { timestamps: validTs }, lang);
+    els.statusText.textContent = t('statusFallbackDom', { timestamps: fmtValidTs }, lang);
   } else if (status.phase === 'retrying') {
-    els.statusText.textContent = t('statusRetrying', { waitSec: status.waitSec || 2, fetched }, lang);
+    els.statusText.textContent = t('statusRetrying', { waitSec: status.waitSec || 2, fetched: fmtFetched }, lang);
   } else if (status.phase === 'stopped') {
-    els.statusText.textContent = t('statusStopped', { fetched, timestamps: validTs }, lang);
+    els.statusText.textContent = t('statusStopped', { fetched: fmtFetched, timestamps: fmtValidTs }, lang);
   } else if (status.phase === 'ready') {
     if (topLimit > 0 && validTs > shownTs) {
-      els.statusText.textContent = t('statusReadyTop', { fetched, shown: shownTs, valid: validTs }, lang);
+      els.statusText.textContent = t('statusReadyTop', { fetched: fmtFetched, shown: fmtShownTs, valid: fmtValidTs }, lang);
     } else {
-      els.statusText.textContent = t('statusReady', { fetched, timestamps: validTs }, lang);
+      els.statusText.textContent = t('statusReady', { fetched: fmtFetched, timestamps: fmtValidTs }, lang);
     }
   } else {
-    els.statusText.textContent = t('statusLoading', { fetched, timestamps: validTs }, lang);
+    els.statusText.textContent = t('statusLoading', { fetched: fmtFetched, timestamps: fmtValidTs }, lang);
   }
 
   const isFetching = Boolean(status.isFetching);
@@ -220,7 +247,7 @@ function renderStatus(status) {
 async function sendToActiveTab(message) {
   if (!activeTabId) return null;
   try {
-    return await chrome.tabs.sendMessage(activeTabId, message);
+    return await sendTabMessage(activeTabId, message);
   } catch {
     return null;
   }
@@ -228,13 +255,13 @@ async function sendToActiveTab(message) {
 
 async function refreshTabStatus() {
   try {
-    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    const [tab] = await queryTabs({ active: true, currentWindow: true });
     if (!tab?.id) {
       renderStatus(null);
       return;
     }
     activeTabId = tab.id;
-    const status = await chrome.tabs.sendMessage(tab.id, { type: 'CHRONOCHAT_GET_STATUS' });
+    const status = await sendTabMessage(tab.id, { type: 'CHRONOCHAT_GET_STATUS' });
     renderStatus(status);
   } catch {
     renderStatus(null);
@@ -377,7 +404,12 @@ async function init() {
   });
 
   els.btnOptions.addEventListener('click', () => {
-    chrome.runtime.openOptionsPage();
+    openOptionsPage();
+  });
+
+  els.btnSupport.addEventListener('click', () => {
+    const url = getExtensionUrl('src/options/options.html?tab=about');
+    createTab({ url }).catch(() => openOptionsPage());
   });
 
   await refreshTabStatus();

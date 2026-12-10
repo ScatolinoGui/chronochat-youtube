@@ -11,6 +11,12 @@
  */
 
 import { t } from '../shared/i18n.js';
+import { createSvgIcon, setIconAndText } from '../shared/icons.js';
+import {
+  canUseBuiltInSummarizer,
+  generateBuiltInSummary,
+  summarizePeakLocally
+} from '../shared/peak-summarizer.js';
 import { formatTimestamp } from '../shared/timestamp-parser.js';
 
 const HEATMAP_ROOT_ID = 'chronochat-heatmap-root';
@@ -243,11 +249,14 @@ function buildTooltipStyles() {
     }
 
     .cc-hm-tt-time {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
       font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
       font-variant-numeric: tabular-nums;
       white-space: nowrap;
       font-weight: 700;
-      color: var(--cc-hm-color, #ff3b5c);
+      color: color-mix(in srgb, var(--cc-accent, #ff3b5c) 38%, #eef2f8);
     }
 
     .cc-hm-tt-count {
@@ -282,7 +291,7 @@ function buildTooltipStyles() {
       white-space: nowrap;
       font-size: 10.5px;
       font-weight: 700;
-      color: var(--cc-hm-color, #ff3b5c);
+      color: color-mix(in srgb, var(--cc-accent, #ff3b5c) 38%, #eef2f8);
       margin-right: 5px;
     }
 
@@ -300,6 +309,190 @@ function buildTooltipStyles() {
       font-weight: 600;
       color: #94a3b8;
       text-align: right;
+    }
+
+    .cc-sum-backdrop {
+      position: absolute;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.45);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      pointer-events: auto;
+      z-index: 20;
+    }
+    .cc-sum-card {
+      width: min(410px, 100%);
+      max-height: 82%;
+      overflow-y: auto;
+      background: #0d111a;
+      color: #eef2f8;
+      border: 1px solid #1e2636;
+      border-radius: 12px;
+      padding: 14px 16px;
+      box-shadow: 0 18px 46px rgba(0, 0, 0, 0.78);
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+    }
+    .cc-sum-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .cc-sum-title-wrap {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      min-width: 0;
+    }
+    .cc-sum-title {
+      font-size: 13.5px;
+      font-weight: 700;
+      margin: 0;
+    }
+    .cc-sum-ts {
+      background: var(--cc-hm-color, #ff3b5c);
+      color: #ffffff;
+      border-radius: 5px;
+      padding: 2px 7px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+      font-size: 11px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .cc-sum-close {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 26px;
+      height: 26px;
+      border-radius: 7px;
+      border: 1px solid #1e2636;
+      background: #131823;
+      color: #eef2f8;
+      cursor: pointer;
+    }
+    .cc-sum-close:hover {
+      border-color: var(--cc-hm-color, #ff3b5c);
+    }
+    .cc-sum-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      font-size: 11.5px;
+      color: #8f9bb3;
+    }
+    .cc-sum-mood {
+      color: #eef2f8;
+      font-weight: 600;
+    }
+    .cc-sum-sec-label {
+      font-size: 10.5px;
+      font-weight: 700;
+      text-transform: uppercase;
+      letter-spacing: 0.04em;
+      color: #8f9bb3;
+    }
+    .cc-sum-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 5px;
+    }
+    .cc-sum-tag {
+      background: #131823;
+      border: 1px solid #1e2636;
+      color: #eef2f8;
+      border-radius: 999px;
+      padding: 3px 9px;
+      font-size: 11px;
+      font-weight: 600;
+    }
+    .cc-sum-ai-box {
+      background: #131823;
+      border: 1px solid #1e2636;
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 12px;
+      line-height: 1.4;
+      color: #eef2f8;
+    }
+    .cc-sum-comments {
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .cc-sum-comment {
+      background: #131823;
+      border: 1px solid #1e2636;
+      border-radius: 8px;
+      padding: 7px 9px;
+      font-size: 12px;
+      line-height: 1.38;
+      display: flex;
+      flex-direction: column;
+      gap: 3px;
+    }
+    .cc-sum-comment-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+      font-size: 11px;
+      color: #8f9bb3;
+    }
+    .cc-sum-comment-author {
+      font-weight: 700;
+      color: #eef2f8;
+    }
+    .cc-sum-comment-likes {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+    }
+    .cc-sum-comment-text {
+      margin: 0;
+      color: #cbd5e1;
+      word-break: break-word;
+    }
+    .cc-sum-comment.cc-blur .cc-sum-comment-text {
+      filter: blur(5px);
+    }
+    .cc-sum-comment.cc-blur:hover .cc-sum-comment-text {
+      filter: blur(0);
+    }
+    .cc-sum-actions {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 8px;
+      padding-top: 2px;
+    }
+    .cc-sum-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 6px;
+      border: 1px solid #1e2636;
+      background: #131823;
+      color: #eef2f8;
+      border-radius: 8px;
+      padding: 6px 11px;
+      font-size: 11.5px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .cc-sum-btn:hover {
+      border-color: var(--cc-hm-color, #ff3b5c);
+    }
+    .cc-sum-btn.cc-primary {
+      background: var(--cc-hm-color, #ff3b5c);
+      border-color: transparent;
+      color: #ffffff;
     }
   `;
 }
@@ -331,6 +524,7 @@ export class TimelineHeatmap {
     this.tooltipHostEl = null;
     this.tooltipShadow = null;
     this.tooltipEl = null;
+    this.summaryBackdropEl = null;
 
     this.containerEl = null;
     this.chromeBottomEl = null;
@@ -530,6 +724,7 @@ export class TimelineHeatmap {
     this.hostEl.style.setProperty('--cc-hm-height', `${heightPx}px`);
     this.hostEl.style.setProperty('--cc-hm-opacity', opacityRatio.toFixed(2));
     this.tooltipHostEl?.style.setProperty('--cc-hm-color', color);
+    this.tooltipHostEl?.style.setProperty('--cc-accent', this.settings.accentColor || '#ff3b5c');
 
     this._syncUltraCleanState();
 
@@ -590,7 +785,8 @@ export class TimelineHeatmap {
           timestampSec: representativeSec,
           count: b.count,
           score: b.score,
-          topEntries: sortedBucket.slice(0, 3)
+          topEntries: sortedBucket.slice(0, 3),
+          entries: sortedBucket
         };
       });
 
@@ -627,9 +823,26 @@ export class TimelineHeatmap {
         marker.style.left = `${pct.toFixed(2)}%`;
         marker.setAttribute('aria-label', `${formatTimestamp(peak.timestampSec)} (${peak.count})`);
 
+        marker.addEventListener('pointerdown', (ev) => {
+          if (this.settings.peakSummaryEnabled !== false) {
+            ev.stopPropagation();
+          }
+        });
+        marker.addEventListener('mousedown', (ev) => {
+          if (this.settings.peakSummaryEnabled !== false) {
+            ev.stopPropagation();
+          }
+        });
         marker.addEventListener('click', (ev) => {
           ev.preventDefault();
           ev.stopPropagation();
+          if (this.settings.peakSummaryEnabled !== false) {
+            this.openPeakSummary({
+              timestampSec: peak.timestampSec,
+              entries: peak.entries || peak.topEntries || []
+            });
+            return;
+          }
           if (this.videoEl && Number.isFinite(peak.timestampSec)) {
             this.videoEl.currentTime = Math.max(0, peak.timestampSec - 1);
           }
@@ -702,10 +915,6 @@ export class TimelineHeatmap {
     this.svgEl.appendChild(linePath);
   }
 
-  // ============================================================================
-  // Smart Hover Snap + Anti-Collision Tooltip
-  // ============================================================================
-
   _handleBarPointerMove(ev) {
     if (this.destroyed || !this.settings.enabled || this.settings.heatmapTooltipEnabled === false) {
       return;
@@ -774,32 +983,80 @@ export class TimelineHeatmap {
   }
 
   /**
-   * Finds YouTube's currently visible native .ytp-tooltip element (storyboard preview + timestamp).
-   * @returns {DOMRect | null}
+   * Finds YouTube's currently visible native .ytp-tooltip and all visible children
+   * (including .ytp-tooltip-edu and .ytp-tooltip-text-wrapper) so we use the
+   * highest edge (.top) and never collide with "Pull up for precise seeking".
+   * @returns {{ top: number, bottom: number, left: number, right: number, width: number, height: number } | null}
    */
   _getVisibleNativeTooltipRect() {
     if (!this.playerEl) return null;
-    const candidates = this.playerEl.querySelectorAll('.ytp-tooltip');
-    for (const el of candidates) {
+    const isElementVisible = (el) => {
       const style = window.getComputedStyle(el);
       if (
         style.display === 'none' ||
         style.visibility === 'hidden' ||
         Number.parseFloat(style.opacity) <= 0.05
       ) {
-        continue;
+        return false;
       }
       const rect = el.getBoundingClientRect();
-      if (rect.width > 12 && rect.height > 12) {
-        return rect;
+      return rect.width > 4 && rect.height > 4 ? rect : null;
+    };
+
+    let minTop = Infinity;
+    let maxBottom = -Infinity;
+    let minLeft = Infinity;
+    let maxRight = -Infinity;
+
+    const tooltips = this.playerEl.querySelectorAll('.ytp-tooltip');
+    for (const tt of tooltips) {
+      const ttRect = isElementVisible(tt);
+      if (!ttRect) continue;
+
+      const nodes = [tt, ...tt.querySelectorAll('.ytp-tooltip-edu, .ytp-tooltip-text-wrapper, .ytp-tooltip-bg, .ytp-tooltip-text, *')];
+      for (const node of nodes) {
+        const rect = isElementVisible(node);
+        if (!rect) continue;
+        if (rect.top < minTop) minTop = rect.top;
+        if (rect.bottom > maxBottom) maxBottom = rect.bottom;
+        if (rect.left < minLeft) minLeft = rect.left;
+        if (rect.right > maxRight) maxRight = rect.right;
       }
     }
-    return null;
+
+    if (!Number.isFinite(minTop) || maxRight <= minLeft) {
+      return null;
+    }
+
+    return {
+      top: minTop,
+      bottom: maxBottom,
+      left: minLeft,
+      right: maxRight,
+      width: maxRight - minLeft,
+      height: maxBottom - minTop
+    };
+  }
+
+  _getOpenDrawerRect() {
+    if (!this.playerEl) return null;
+    const radarHost = this.playerEl.querySelector('#chronochat-radar-root');
+    const openDrawer = radarHost?.shadowRoot?.querySelector('.cc-drawer.cc-open');
+    if (!openDrawer) return null;
+    const rect = openDrawer.getBoundingClientRect();
+    return rect.width > 12 && rect.height > 12 ? rect : null;
   }
 
   _updateTooltipAtClientX(clientX) {
     const duration = this.videoEl?.duration;
     if (!this.containerEl || !this.playerEl || !this.tooltipEl || !Number.isFinite(duration) || duration <= 0) {
+      this._hideTooltip();
+      return;
+    }
+
+    const drawerRect = this._getOpenDrawerRect();
+    // Hide timeline hover tooltip when pointer is within the open Radar drawer's horizontal area.
+    if (drawerRect && clientX >= drawerRect.left - 8 && clientX <= drawerRect.right + 8) {
       this._hideTooltip();
       return;
     }
@@ -822,7 +1079,7 @@ export class TimelineHeatmap {
 
     this._renderTooltipContent(cursorSec, matches);
 
-    // Position above native .ytp-tooltip if visible, or 16px above progress bar, clamped to player bounds.
+    // Position above native .ytp-tooltip if visible, or 16px above progress bar, clamped to player & drawer bounds.
     const playerRect = this.playerEl.getBoundingClientRect();
     const nativeRect = this._getVisibleNativeTooltipRect();
 
@@ -834,13 +1091,17 @@ export class TimelineHeatmap {
       ? nativeRect.left + nativeRect.width / 2 - playerRect.left
       : clientX - playerRect.left;
 
+    const maxRightPx = drawerRect
+      ? Math.max(margin + cardWidth, drawerRect.left - playerRect.left - 20)
+      : playerRect.width - margin;
+
     const leftPx = Math.max(
       margin,
-      Math.min(desiredCenterX - cardWidth / 2, playerRect.width - cardWidth - margin)
+      Math.min(desiredCenterX - cardWidth / 2, maxRightPx - cardWidth)
     );
 
     let bottomPx = nativeRect
-      ? playerRect.bottom - nativeRect.top + 9
+      ? playerRect.bottom - nativeRect.top + 14
       : playerRect.bottom - barRect.top + 16;
 
     const maxBottom = Math.max(24, playerRect.height - cardHeight - 8);
@@ -872,7 +1133,7 @@ export class TimelineHeatmap {
 
     const timeEl = document.createElement('span');
     timeEl.className = 'cc-hm-tt-time';
-    timeEl.textContent = `💬 ${formatTimestamp(cursorSec)}`;
+    setIconAndText(timeEl, 'messageSquare', formatTimestamp(cursorSec), { size: 12 });
 
     const countEl = document.createElement('span');
     countEl.className = 'cc-hm-tt-count';
@@ -922,12 +1183,213 @@ export class TimelineHeatmap {
     this.tooltipEl?.classList.remove('cc-visible');
   }
 
+  _closePeakSummary() {
+    if (this.summaryBackdropEl) {
+      this.summaryBackdropEl.remove();
+      this.summaryBackdropEl = null;
+    }
+  }
+
+  /**
+   * Opens a peak summary popover using entries around `timestampSec`.
+   * @param {number} timestampSec
+   * @param {Array<object>} [fallbackEntries]
+   */
+  openPeakSummaryAtTimestamp(timestampSec, fallbackEntries = []) {
+    if (this.destroyed || this.settings.peakSummaryEnabled === false) return;
+    const windowEntries = this.sortedEntries.filter(
+      (e) => Math.abs(e.timestampSec - timestampSec) <= 25
+    );
+    this.openPeakSummary({
+      timestampSec,
+      entries: windowEntries.length > 0 ? windowEntries : fallbackEntries
+    });
+  }
+
+  /**
+   * Renders an isolated Shadow DOM peak summary card with local terms, mood,
+   * representative comments, jump button, and optional Chrome Built-in AI button.
+   * @param {{ timestampSec: number, entries: Array<object> }} params
+   */
+  openPeakSummary({ timestampSec, entries }) {
+    if (this.destroyed || this.settings.peakSummaryEnabled === false) return;
+    this._ensureMounted();
+    if (!this.tooltipShadow) return;
+
+    this._hideTooltip();
+    this._closePeakSummary();
+
+    const lang = this.settings.language || 'pt-BR';
+    const summary = summarizePeakLocally(entries, { timestampSec, language: lang });
+
+    const backdrop = document.createElement('div');
+    backdrop.className = 'cc-sum-backdrop';
+
+    const card = document.createElement('section');
+    card.className = 'cc-sum-card';
+    card.setAttribute('aria-label', t('peakSummaryTitle', {}, lang));
+
+    const head = document.createElement('div');
+    head.className = 'cc-sum-head';
+
+    const titleWrap = document.createElement('div');
+    titleWrap.className = 'cc-sum-title-wrap';
+    const titleEl = document.createElement('h3');
+    titleEl.className = 'cc-sum-title';
+    titleEl.textContent = t('peakSummaryTitle', {}, lang);
+    const tsBadge = document.createElement('span');
+    tsBadge.className = 'cc-sum-ts';
+    tsBadge.textContent = summary.timestampFormatted;
+    titleWrap.appendChild(titleEl);
+    titleWrap.appendChild(tsBadge);
+
+    const closeBtn = document.createElement('button');
+    closeBtn.type = 'button';
+    closeBtn.className = 'cc-sum-close';
+    closeBtn.setAttribute('aria-label', 'Close');
+    const closeSvg = createSvgIcon('close', { size: 14 });
+    if (closeSvg) closeBtn.appendChild(closeSvg);
+    closeBtn.addEventListener('click', () => this._closePeakSummary());
+
+    head.appendChild(titleWrap);
+    head.appendChild(closeBtn);
+    card.appendChild(head);
+
+    const metaRow = document.createElement('div');
+    metaRow.className = 'cc-sum-meta';
+    const moodSpan = document.createElement('span');
+    moodSpan.className = 'cc-sum-mood';
+    moodSpan.textContent = summary.moodLabel;
+    const statsSpan = document.createElement('span');
+    statsSpan.textContent = t(
+      'peakSummaryMeta',
+      { count: summary.commentCount, likes: summary.totalLikes },
+      lang
+    );
+    metaRow.appendChild(moodSpan);
+    metaRow.appendChild(statsSpan);
+    card.appendChild(metaRow);
+
+    if (summary.terms.length > 0) {
+      const termLabel = document.createElement('div');
+      termLabel.className = 'cc-sum-sec-label';
+      termLabel.textContent = t('peakSummaryTopicsLabel', {}, lang);
+      card.appendChild(termLabel);
+
+      const tagsWrap = document.createElement('div');
+      tagsWrap.className = 'cc-sum-tags';
+      for (const term of summary.terms) {
+        const tag = document.createElement('span');
+        tag.className = 'cc-sum-tag';
+        tag.textContent = term;
+        tagsWrap.appendChild(tag);
+      }
+      card.appendChild(tagsWrap);
+    }
+
+    const aiSlot = document.createElement('div');
+    aiSlot.hidden = true;
+    card.appendChild(aiSlot);
+
+    if (summary.representativeComments.length > 0) {
+      const cmtLabel = document.createElement('div');
+      cmtLabel.className = 'cc-sum-sec-label';
+      cmtLabel.textContent = t('peakSummaryCommentsLabel', {}, lang);
+      card.appendChild(cmtLabel);
+
+      const listWrap = document.createElement('div');
+      listWrap.className = 'cc-sum-comments';
+      for (const cmt of summary.representativeComments) {
+        const row = document.createElement('div');
+        row.className = 'cc-sum-comment';
+        if (this._shouldBlur(cmt)) {
+          row.classList.add('cc-blur');
+        }
+
+        const cHead = document.createElement('div');
+        cHead.className = 'cc-sum-comment-head';
+        const author = document.createElement('span');
+        author.className = 'cc-sum-comment-author';
+        author.textContent = cmt.author;
+        cHead.appendChild(author);
+
+        if (cmt.likes > 0) {
+          const likes = document.createElement('span');
+          likes.className = 'cc-sum-comment-likes';
+          setIconAndText(likes, 'thumbsUp', String(cmt.likesFormatted || cmt.likes), { size: 11 });
+          cHead.appendChild(likes);
+        }
+
+        const cText = document.createElement('p');
+        cText.className = 'cc-sum-comment-text';
+        cText.textContent = cmt.text;
+
+        row.appendChild(cHead);
+        row.appendChild(cText);
+        listWrap.appendChild(row);
+      }
+      card.appendChild(listWrap);
+    }
+
+    const actions = document.createElement('div');
+    actions.className = 'cc-sum-actions';
+
+    const jumpBtn = document.createElement('button');
+    jumpBtn.type = 'button';
+    jumpBtn.className = 'cc-sum-btn cc-primary';
+    setIconAndText(jumpBtn, 'play', t('peakSummaryJumpBtn', { time: summary.timestampFormatted }, lang), { size: 12 });
+    jumpBtn.addEventListener('click', () => {
+      if (this.videoEl && Number.isFinite(summary.timestampSec)) {
+        this.videoEl.currentTime = Math.max(0, summary.timestampSec - 1);
+      }
+      this._closePeakSummary();
+    });
+
+    actions.appendChild(jumpBtn);
+    card.appendChild(actions);
+
+    backdrop.appendChild(card);
+    backdrop.addEventListener('click', (ev) => {
+      if (ev.target === backdrop) this._closePeakSummary();
+    });
+    card.addEventListener('click', (ev) => ev.stopPropagation());
+
+    this.tooltipShadow.appendChild(backdrop);
+    this.summaryBackdropEl = backdrop;
+
+    // Optional Chrome Built-in Summarizer API enhancement (silently absent on unsupported browsers).
+    canUseBuiltInSummarizer().then((ready) => {
+      if (!ready || this.destroyed || this.summaryBackdropEl !== backdrop) return;
+      const aiBtn = document.createElement('button');
+      aiBtn.type = 'button';
+      aiBtn.className = 'cc-sum-btn';
+      aiBtn.textContent = t('peakSummaryAiBtn', {}, lang);
+      aiBtn.addEventListener('click', async () => {
+        aiBtn.disabled = true;
+        aiBtn.textContent = t('peakSummaryAiLoading', {}, lang);
+        const text = await generateBuiltInSummary(entries, { language: lang });
+        if (this.destroyed || this.summaryBackdropEl !== backdrop) return;
+        if (text) {
+          aiSlot.hidden = false;
+          aiSlot.className = 'cc-sum-ai-box';
+          aiSlot.textContent = text;
+          aiBtn.remove();
+        } else {
+          aiBtn.remove();
+        }
+      });
+      actions.prepend(aiBtn);
+    });
+  }
+
   /**
    * Cleans up observers, listeners, RAF, player class, and Shadow DOM hosts.
    */
   destroy() {
     if (this.destroyed) return;
     this.destroyed = true;
+
+    this._closePeakSummary();
 
     if (this._rafId !== null) {
       cancelAnimationFrame(this._rafId);

@@ -162,17 +162,26 @@ export function isWithinVideoDuration(seconds, videoDuration) {
   return true;
 }
 
+const INCOMPLETE_TRAILING_WORD_RE = /\b(?:de|da|do|das|dos|em|no|na|nos|nas|com|sem|por|para|pra|pro|a|o|as|os|um|uma|e|ou|que|of|the|in|on|at|to|for|with|and|or)$/i;
+
 /**
- * Cleans a context snippet around a timestamp, stripping redundant boundary separators.
+ * Cleans a context snippet around a timestamp, stripping redundant boundary separators
+ * and markdown formatting tokens (*, _, ~, `).
  * @param {string} raw
  * @returns {string}
  */
 function cleanContextSnippet(raw) {
   return raw
-    .replace(/^[\s\-–—:|•·.,/()\[\]]+/, '')
-    .replace(/[\s\-–—:|•·/(\[]+$/, '')
+    .replace(/^[\s\-–—:|•·.,/()\[\]*_~`>]+/, '')
+    .replace(/[\s\-–—:|•·/(\[*_~`<]+$/, '')
     .replace(/\s{2,}/g, ' ')
     .trim();
+}
+
+function isContextIncomplete(text) {
+  const clean = String(text || '').trim();
+  if (!clean) return true;
+  return clean.length < 18 || INCOMPLETE_TRAILING_WORD_RE.test(clean);
 }
 
 /**
@@ -187,8 +196,6 @@ function extractLineContext(line, lineMatches, index) {
   const current = lineMatches[index];
 
   if (lineMatches.length === 1) {
-    // If timestamp is at the start or end of the line, strip the marker cleanly;
-    // if embedded mid-sentence, keep the full sentence so reading context stays natural.
     const before = line.slice(0, current.start).trim();
     const after = line.slice(current.end).trim();
 
@@ -200,6 +207,7 @@ function extractLineContext(line, lineMatches, index) {
       const cleaned = cleanContextSnippet(before);
       return cleaned || line.trim();
     }
+    // Embedded mid-sentence: preserve full sentence context so titles don't chop.
     return line.trim();
   }
 
@@ -208,16 +216,16 @@ function extractLineContext(line, lineMatches, index) {
   const nextStart = index + 1 < lineMatches.length ? lineMatches[index + 1].start : line.length;
 
   const afterCurrent = cleanContextSnippet(line.slice(current.end, nextStart));
-  if (afterCurrent) {
+  if (afterCurrent && !isContextIncomplete(afterCurrent)) {
     return afterCurrent;
   }
 
   const beforeCurrent = cleanContextSnippet(line.slice(prevEnd, current.start));
-  if (beforeCurrent) {
+  if (beforeCurrent && !isContextIncomplete(beforeCurrent)) {
     return beforeCurrent;
   }
 
-  return line.trim();
+  return afterCurrent || beforeCurrent || line.trim();
 }
 
 /**
@@ -241,8 +249,8 @@ export function extractTimestampsFromText(commentText, videoDuration = null) {
   const lines = cleanText.split(/\r?\n/);
   const bySecond = new Map();
 
-  for (const rawLine of lines) {
-    const line = rawLine.trim();
+  for (let lineIdx = 0; lineIdx < lines.length; lineIdx += 1) {
+    const line = lines[lineIdx].trim();
     if (!line) continue;
 
     TIMESTAMP_CANDIDATE_RE.lastIndex = 0;
@@ -276,9 +284,31 @@ export function extractTimestampsFromText(commentText, videoDuration = null) {
 
     if (lineMatches.length === 0) continue;
 
+    // Look ahead one line if a timestamp line ends abruptly or leaves an incomplete fragment.
+    let continuationNextLine = '';
+    if (lineIdx + 1 < lines.length) {
+      const nextRaw = lines[lineIdx + 1].trim();
+      if (nextRaw) {
+        TIMESTAMP_CANDIDATE_RE.lastIndex = 0;
+        const nextHasTs = TIMESTAMP_CANDIDATE_RE.test(nextRaw);
+        if (!nextHasTs) {
+          continuationNextLine = nextRaw;
+        }
+      }
+    }
+
     for (let i = 0; i < lineMatches.length; i += 1) {
       const item = lineMatches[i];
-      const contextText = extractLineContext(line, lineMatches, i);
+      let contextText = extractLineContext(line, lineMatches, i);
+      let combinedLineText = line;
+      if (
+        continuationNextLine &&
+        i === lineMatches.length - 1 &&
+        isContextIncomplete(contextText)
+      ) {
+        contextText = `${contextText} ${continuationNextLine}`.replace(/\s{2,}/g, ' ').trim();
+        combinedLineText = `${line} ${continuationNextLine}`.replace(/\s{2,}/g, ' ').trim();
+      }
       const formatted = formatTimestamp(item.seconds);
 
       const existing = bySecond.get(item.seconds);
@@ -288,7 +318,7 @@ export function extractTimestampsFromText(commentText, videoDuration = null) {
           timestampFormatted: formatted,
           rawMatch: item.raw,
           contextText,
-          lineText: line
+          lineText: combinedLineText
         });
       }
     }
@@ -312,7 +342,7 @@ export function filterEntriesByDuration(entries, videoDuration) {
   return entries.filter((entry) => isWithinVideoDuration(entry.timestampSec, videoDuration));
 }
 
-const LEADING_TS_RE = /^[\s(\[]*(\d{1,3}):([0-5]\d)(?::([0-5]\d))?[\s)\]\-–—:|•·.,]*/;
+const LEADING_TS_RE = /^[\s(\[*_~`]*(\d{1,3}):([0-5]\d)(?::([0-5]\d))?[\s)\]*_~`\-–—:|/•·>.,]*/;
 
 const BOOKMARK_PATTERNS = [
   /^(?:eu\s+)?parei(?:\s+(?:por\s+)?aqui)?(?:\s+(?:hj|hoje|agora|pra\s+ver\s+depois|para\s+ver\s+depois|pra\s+amanha))?$/,
@@ -503,4 +533,61 @@ export function curateEntries(entries, settings = {}) {
     overlayEntries,
     filteredNoiseCount
   };
+}
+
+/**
+ * Binary search O(log n) over chronologically sorted entries returning the index of the
+ * latest item with `timestampSec <= currentTimeSec + lookaheadSec`, or -1 if none.
+ * @param {Array<{ timestampSec: number }>} sortedEntries
+ * @param {number} currentTimeSec
+ * @param {number} [lookaheadSec]
+ * @returns {number}
+ */
+export function findActiveTimelineIndex(sortedEntries, currentTimeSec, lookaheadSec = 1) {
+  if (!Array.isArray(sortedEntries) || sortedEntries.length === 0) return -1;
+  if (!Number.isFinite(currentTimeSec) || currentTimeSec < 0) return -1;
+
+  const target = currentTimeSec + Math.max(0, Number(lookaheadSec) || 0);
+  let lo = 0;
+  let hi = sortedEntries.length - 1;
+  let match = -1;
+
+  while (lo <= hi) {
+    const mid = (lo + hi) >>> 1;
+    const ts = Number(sortedEntries[mid]?.timestampSec);
+    if (Number.isFinite(ts) && ts <= target) {
+      match = mid;
+      lo = mid + 1;
+    } else {
+      hi = mid - 1;
+    }
+  }
+
+  return match;
+}
+
+/**
+ * Builds a watch URL highlighting a specific YouTube comment via &lc=.
+ * Omits lc when commentId is a synthetic DOM fallback ID.
+ * When autoFocus is enabled, appends #cc-focus-comment (or #cc-reply-comment).
+ * @param {string | null | undefined} videoId
+ * @param {string | null | undefined} commentId
+ * @param {boolean | { autoFocus?: boolean, reply?: boolean }} [options]
+ * @returns {string}
+ */
+export function buildYouTubeCommentUrl(videoId, commentId, options = false) {
+  const cleanVideoId = String(videoId || '').trim();
+  if (!cleanVideoId) return '';
+  const url = new URL('https://www.youtube.com/watch');
+  url.searchParams.set('v', cleanVideoId);
+  const cleanCommentId = String(commentId || '').trim();
+  if (cleanCommentId && !cleanCommentId.startsWith('dom_')) {
+    url.searchParams.set('lc', cleanCommentId);
+  }
+  const autoFocus = typeof options === 'boolean' ? options : Boolean(options?.autoFocus);
+  const reply = typeof options === 'object' && options ? Boolean(options.reply) : false;
+  if (autoFocus) {
+    url.hash = reply ? 'cc-reply-comment' : 'cc-focus-comment';
+  }
+  return url.toString();
 }

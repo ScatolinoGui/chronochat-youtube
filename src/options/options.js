@@ -1,15 +1,25 @@
 /**
  * Full 5-Tab Customization Options Controller with Live Interactive Preview.
- * Zero innerHTML — uses textContent and programmatic DOM only.
+ * Uses textContent and programmatic DOM only.
  */
 
+import {
+  getManifestVersion,
+  queryTabs,
+  sendTabMessage
+} from '../shared/browser-compat.js';
 import { FONT_PRESETS, THEME_PRESETS } from '../shared/defaults.js';
 import { t } from '../shared/i18n.js';
+import { createSvgIcon } from '../shared/icons.js';
+import { buildPixBrCode, createQrSvgElement } from '../shared/pix-qr.js';
 import { getSettings, mergeWithDefaults, resetSettings, saveSettings } from '../shared/storage.js';
+import { getActiveSupportOptions } from '../shared/support-links.js';
 
 const els = {
+  workspace: document.querySelector('.workspace'),
   subtitle: document.getElementById('options-subtitle'),
   savedToast: document.getElementById('saved-toast'),
+  savedToastText: document.getElementById('saved-toast-text'),
   langPt: document.getElementById('opt-lang-pt'),
   langEn: document.getElementById('opt-lang-en'),
   navTabs: Array.from(document.querySelectorAll('.nav-tab')),
@@ -18,9 +28,13 @@ const els = {
   badgeCustomTheme: document.getElementById('badge-custom-theme'),
   themeTiles: Array.from(document.querySelectorAll('.theme-tile')),
   bgColor: document.getElementById('opt-bg-color'),
+  hexBgColor: document.getElementById('hex-bg-color'),
   textColor: document.getElementById('opt-text-color'),
+  hexTextColor: document.getElementById('hex-text-color'),
   accentColor: document.getElementById('opt-accent-color'),
+  hexAccentColor: document.getElementById('hex-accent-color'),
   borderColor: document.getElementById('opt-border-color'),
+  hexBorderColor: document.getElementById('hex-border-color'),
   bgOpacity: document.getElementById('opt-bg-opacity'),
   valBgOpacity: document.getElementById('val-bg-opacity'),
   backdropBlur: document.getElementById('opt-backdrop-blur'),
@@ -55,6 +69,7 @@ const els = {
   baseDuration: document.getElementById('opt-base-duration'),
   valBaseDuration: document.getElementById('val-base-duration'),
   dynamicReading: document.getElementById('opt-dynamic-reading'),
+  subDynamicReading: document.getElementById('sub-dynamic-reading'),
   wps: document.getElementById('opt-wps'),
   valWps: document.getElementById('val-wps'),
   timeOffset: document.getElementById('opt-time-offset'),
@@ -72,7 +87,7 @@ const els = {
   sort: document.getElementById('opt-sort'),
   replies: document.getElementById('opt-replies'),
   minLikes: document.getElementById('opt-min-likes'),
-  minLen: document.getElementById('opt-min-len'),
+  minChars: document.getElementById('opt-min-chars'),
   maxLen: document.getElementById('opt-max-len'),
   topLimit: document.getElementById('opt-top-limit'),
   topPresets: Array.from(document.querySelectorAll('#opt-top-presets .preset-chip')),
@@ -81,8 +96,6 @@ const els = {
   cooldownSec: document.getElementById('opt-cooldown-sec'),
   valCooldownSec: document.getElementById('val-cooldown-sec'),
   filterEmpty: document.getElementById('opt-filter-empty'),
-  minChars: document.getElementById('opt-min-chars'),
-  valMinChars: document.getElementById('val-min-chars'),
   filterBookmarks: document.getElementById('opt-filter-bookmarks'),
   stripLeadingTs: document.getElementById('opt-strip-leading-ts'),
   spoilerBlur: document.getElementById('opt-spoiler-blur'),
@@ -94,11 +107,14 @@ const els = {
   mutedChannelsList: document.getElementById('muted-channels-list'),
   // Extras
   hmEnabled: document.getElementById('opt-hm-enabled'),
+  subHeatmap: document.getElementById('sub-heatmap'),
   hideYtHeatmap: document.getElementById('opt-hide-yt-heatmap'),
   timelineStyle: document.getElementById('opt-timeline-style'),
   ultraClean: document.getElementById('opt-ultra-clean'),
   hmTooltip: document.getElementById('opt-hm-tooltip'),
+  peakSummary: document.getElementById('opt-peak-summary'),
   hmColor: document.getElementById('opt-hm-color'),
+  hexHmColor: document.getElementById('hex-hm-color'),
   hmHeight: document.getElementById('opt-hm-height'),
   valHmHeight: document.getElementById('val-hm-height'),
   hmOpacity: document.getElementById('opt-hm-opacity'),
@@ -107,25 +123,48 @@ const els = {
   valMarkerDensity: document.getElementById('val-marker-density'),
   radarBtn: document.getElementById('opt-radar-btn'),
   quickTsBtn: document.getElementById('opt-quick-ts-btn'),
+  editorMode: document.getElementById('opt-editor-mode'),
   hypeSound: document.getElementById('opt-hype-sound'),
+  subHypeSound: document.getElementById('sub-hype-sound'),
   hypeVolume: document.getElementById('opt-hype-volume'),
   valHypeVolume: document.getElementById('val-hype-volume'),
   hypeThreshold: document.getElementById('opt-hype-threshold'),
   btnTestSound: document.getElementById('btn-test-sound'),
+  screenshotEnabled: document.getElementById('opt-screenshot-enabled'),
+  subScreenshot: document.getElementById('sub-screenshot'),
+  screenshotAction: document.getElementById('opt-screenshot-action'),
+  screenshotFormat: document.getElementById('opt-screenshot-format'),
+  screenshotWatermark: document.getElementById('opt-screenshot-watermark'),
   // Shortcuts & Backup
   shortcutInputs: Array.from(document.querySelectorAll('.shortcut-input')),
+  cacheStatusText: document.getElementById('cache-status-text'),
+  btnClearCache: document.getElementById('btn-clear-cache'),
   enabled: document.getElementById('opt-enabled'),
   debug: document.getElementById('opt-debug'),
-  language: document.getElementById('opt-language'),
   btnExportJson: document.getElementById('btn-export-json'),
   btnImportJson: document.getElementById('btn-import-json'),
   fileImportJson: document.getElementById('file-import-json'),
   importStatus: document.getElementById('import-status'),
   btnResetDefaults: document.getElementById('btn-reset-defaults'),
+  // About & Support
+  aboutVersionPill: document.getElementById('about-version-pill'),
+  aboutUtilityLinks: document.getElementById('about-utility-links'),
+  supportLinksGrid: document.getElementById('support-links-grid'),
+  pixSupportCard: document.getElementById('pix-support-card'),
+  pixQrBox: document.getElementById('pix-qr-box'),
+  pixLabelTitle: document.getElementById('pix-label-title'),
+  pixKeyText: document.getElementById('pix-key-text'),
+  pixCopiedBadge: document.getElementById('pix-copied-badge'),
+  btnCopyPix: document.getElementById('btn-copy-pix'),
   // Live Preview
   btnReplayAnim: document.getElementById('btn-replay-anim'),
   mockStage: document.getElementById('mock-stage'),
   mockBubble: document.getElementById('mock-bubble'),
+  mockBubbleSecondary: document.getElementById('mock-bubble-secondary'),
+  mockAvatar2: document.getElementById('mock-avatar-2'),
+  mockTs2: document.getElementById('mock-ts-2'),
+  mockAuthor2: document.getElementById('mock-author-2'),
+  mockText2: document.getElementById('mock-text-2'),
   mockAvatar: document.getElementById('mock-avatar'),
   mockTs: document.getElementById('mock-ts'),
   mockAuthor: document.getElementById('mock-author'),
@@ -172,14 +211,28 @@ function toRgba(hex, opacity) {
 function detectFontKey(fontFamilyStr) {
   const s = String(fontFamilyStr || '').toLowerCase();
   if (s.includes('mono') || s.includes('consolas')) return 'mono';
-  if (s.includes('georgia') || s.includes('serif')) return 'serif';
+  if (
+    s.includes('georgia') ||
+    s.includes('palatino') ||
+    /\bserif\b/.test(s.replace(/sans-serif/g, ''))
+  ) {
+    return 'serif';
+  }
   if (s.includes('comic') || s.includes('cursive')) return 'fun';
   if (s.includes('inter') || s.includes('youtube sans')) return 'sans';
   return 'system';
 }
 
+function setSubControlsEnabled(container, enabled) {
+  if (!container) return;
+  container.classList.toggle('is-disabled', !enabled);
+  for (const control of container.querySelectorAll('input, select, button')) {
+    control.disabled = !enabled;
+  }
+}
+
 function showSavedNotice() {
-  els.savedToast.textContent = t('savedNotice', {}, currentSettings?.language || 'pt-BR');
+  els.savedToastText.textContent = t('savedNotice', {}, currentSettings?.language || 'pt-BR');
   els.savedToast.hidden = false;
   clearTimeout(toastTimer);
   toastTimer = setTimeout(() => {
@@ -228,7 +281,9 @@ function renderTagList(container, items, onRemove) {
 
     const btn = document.createElement('button');
     btn.type = 'button';
-    btn.textContent = '×';
+    btn.setAttribute('aria-label', 'Remove');
+    const closeSvg = createSvgIcon('close', { size: 12 });
+    if (closeSvg) btn.appendChild(closeSvg);
     btn.addEventListener('click', () => onRemove(tag));
 
     chip.appendChild(label);
@@ -283,9 +338,13 @@ function populateAllControls(s) {
     tile.classList.toggle('active', tile.dataset.theme === s.themePreset);
   }
   els.bgColor.value = colorToHex(s.bgColor, '#0f121d');
+  els.hexBgColor.textContent = els.bgColor.value;
   els.textColor.value = colorToHex(s.textColor, '#f8fafc');
+  els.hexTextColor.textContent = els.textColor.value;
   els.accentColor.value = colorToHex(s.accentColor, '#ff3b5c');
+  els.hexAccentColor.textContent = els.accentColor.value;
   els.borderColor.value = colorToHex(s.borderColor, '#ffffff');
+  els.hexBorderColor.textContent = els.borderColor.value;
 
   const opPct = Math.round((Number(s.bgOpacity) ?? 0.72) * 100);
   els.bgOpacity.value = String(opPct);
@@ -336,6 +395,7 @@ function populateAllControls(s) {
   els.baseDuration.value = String(s.baseDurationSec ?? 5.5);
   els.valBaseDuration.textContent = `${els.baseDuration.value}s`;
   els.dynamicReading.checked = Boolean(s.dynamicReadingTime);
+  setSubControlsEnabled(els.subDynamicReading, Boolean(s.dynamicReadingTime));
   els.wps.value = String(s.wordsPerSecond ?? 3.2);
   els.valWps.textContent = String(els.wps.value);
   els.timeOffset.value = String(s.timeOffsetSec ?? 0);
@@ -354,7 +414,7 @@ function populateAllControls(s) {
   els.sort.value = s.sortOrder || 'top';
   els.replies.checked = Boolean(s.includeReplies);
   els.minLikes.value = String(s.minLikes ?? 0);
-  els.minLen.value = String(s.minTextLength ?? 2);
+  els.minChars.value = String(s.minCommentChars ?? 3);
   els.maxLen.value = String(s.maxTextLength ?? 500);
   const topVal = Number(s.topCommentsLimit) || 0;
   els.topLimit.value = String(topVal);
@@ -366,8 +426,6 @@ function populateAllControls(s) {
   els.cooldownSec.value = String(s.minOverlayCooldownSec ?? 0);
   els.valCooldownSec.textContent = `${els.cooldownSec.value}s`;
   els.filterEmpty.checked = s.filterEmptyTimestamps !== false;
-  els.minChars.value = String(s.minCommentChars ?? 3);
-  els.valMinChars.textContent = String(els.minChars.value);
   els.filterBookmarks.checked = s.filterBookmarkComments !== false;
   els.stripLeadingTs.checked = s.stripLeadingTimestamp !== false;
   els.spoilerBlur.checked = Boolean(s.spoilerBlurEnabled);
@@ -381,11 +439,14 @@ function populateAllControls(s) {
 
   // Tab 4
   els.hmEnabled.checked = Boolean(s.heatmapEnabled);
+  setSubControlsEnabled(els.subHeatmap, Boolean(s.heatmapEnabled));
   els.hideYtHeatmap.checked = Boolean(s.hideYoutubeHeatmap);
   els.timelineStyle.value = s.timelineStyle || 'full';
   els.ultraClean.checked = Boolean(s.timelineUltraClean);
   els.hmTooltip.checked = s.heatmapTooltipEnabled !== false;
+  els.peakSummary.checked = s.peakSummaryEnabled !== false;
   els.hmColor.value = colorToHex(s.heatmapColor || s.accentColor, '#ff3b5c');
+  els.hexHmColor.textContent = els.hmColor.value;
   els.hmHeight.value = String(s.heatmapHeightPx ?? 24);
   els.valHmHeight.textContent = `${els.hmHeight.value}px`;
   els.hmOpacity.value = String(s.heatmapOpacity ?? 55);
@@ -394,11 +455,19 @@ function populateAllControls(s) {
   els.valMarkerDensity.textContent = `${els.markerDensity.value}/5`;
   els.radarBtn.checked = Boolean(s.radarButtonEnabled);
   els.quickTsBtn.checked = Boolean(s.quickTimestampBtnEnabled);
+  els.editorMode.checked = s.editorModeEnabled !== false;
   els.hypeSound.checked = Boolean(s.hypeSoundEnabled);
+  setSubControlsEnabled(els.subHypeSound, Boolean(s.hypeSoundEnabled));
   const volPct = Math.round((Number(s.hypeSoundVolume) ?? 0.35) * 100);
   els.hypeVolume.value = String(volPct);
   els.valHypeVolume.textContent = `${volPct}%`;
   els.hypeThreshold.value = String(s.hypeLikeThreshold ?? 50);
+  const shotOn = s.screenshotEnabled !== false;
+  els.screenshotEnabled.checked = shotOn;
+  setSubControlsEnabled(els.subScreenshot, shotOn);
+  els.screenshotAction.value = s.screenshotAction || 'copy';
+  els.screenshotFormat.value = s.screenshotFormat === 'jpeg' ? 'jpeg' : 'png';
+  els.screenshotWatermark.checked = Boolean(s.screenshotWatermark);
 
   // Tab 5
   for (const input of els.shortcutInputs) {
@@ -407,24 +476,29 @@ function populateAllControls(s) {
   }
   els.enabled.checked = Boolean(s.enabled);
   els.debug.checked = Boolean(s.debugMode);
-  els.language.value = s.language || 'pt-BR';
 }
 
 function updateLivePreview(s) {
-  const b = els.mockBubble;
-  b.style.background = toRgba(s.bgColor, s.bgOpacity);
-  b.style.backdropFilter = `blur(${Number(s.backdropBlur) || 0}px)`;
-  b.style.webkitBackdropFilter = `blur(${Number(s.backdropBlur) || 0}px)`;
-  b.style.color = s.textColor || '#f8fafc';
-  b.style.border = `${Number(s.borderWidth) ?? 1}px solid ${s.borderColor || 'rgba(255,255,255,0.16)'}`;
-  b.style.borderRadius = `${Number(s.borderRadius) ?? 14}px`;
-  b.style.boxShadow = `0 8px 24px rgba(0, 0, 0, ${Number(s.shadowIntensity) ?? 0.45})`;
-  b.style.fontFamily = s.fontFamily || 'system-ui, sans-serif';
-  b.style.fontSize = `${Number(s.fontSize) || 13}px`;
-  b.style.maxWidth = `${Math.min(340, Number(s.maxWidth) || 340)}px`;
+  const applyBubbleTheme = (el) => {
+    el.style.background = toRgba(s.bgColor, s.bgOpacity);
+    el.style.backdropFilter = `blur(${Number(s.backdropBlur) || 0}px)`;
+    el.style.webkitBackdropFilter = `blur(${Number(s.backdropBlur) || 0}px)`;
+    el.style.color = s.textColor || '#f8fafc';
+    el.style.border = `${Number(s.borderWidth) ?? 1}px solid ${s.borderColor || 'rgba(255,255,255,0.16)'}`;
+    el.style.borderRadius = `${Number(s.borderRadius) ?? 14}px`;
+    el.style.boxShadow = `0 8px 24px rgba(0, 0, 0, ${Number(s.shadowIntensity) ?? 0.45})`;
+    el.style.fontFamily = s.fontFamily || 'system-ui, sans-serif';
+    el.style.fontSize = `${Number(s.fontSize) || 13}px`;
+    el.style.maxWidth = `${Math.min(340, Number(s.maxWidth) || 340)}px`;
+    el.classList.toggle('mode-pill', s.displayMode === 'pill');
+    el.classList.toggle('mode-spotlight', s.displayMode === 'spotlight');
+  };
 
-  b.classList.toggle('mode-pill', s.displayMode === 'pill');
-  b.classList.toggle('mode-spotlight', s.displayMode === 'spotlight');
+  applyBubbleTheme(els.mockBubble);
+  applyBubbleTheme(els.mockBubbleSecondary);
+
+  const isStack = s.displayMode === 'stack';
+  els.mockBubbleSecondary.hidden = !isStack;
 
   els.mockAvatar.hidden = !s.showAvatar;
   els.mockAvatar.style.background = s.accentColor || '#ff3b5c';
@@ -435,14 +509,28 @@ function updateLivePreview(s) {
   els.mockHeart.hidden = !s.showCreatorHeart;
   els.mockLikes.hidden = !s.showLikes;
 
-  els.mockText.style.webkitLineClamp = String(Number(s.maxLines) || 4);
+  els.mockAvatar2.hidden = !s.showAvatar;
+  els.mockAvatar2.style.background = s.accentColor || '#ff3b5c';
+  els.mockTs2.hidden = !s.showTimestampBadge;
+  els.mockTs2.style.background = s.accentColor || '#ff3b5c';
+  els.mockAuthor2.hidden = !s.showAuthor;
+
+  const lineClamp = String(Number(s.maxLines) || 4);
+  els.mockText.style.webkitLineClamp = lineClamp;
   els.mockText.classList.toggle('blurred', Boolean(s.spoilerBlurEnabled));
+  els.mockText2.style.webkitLineClamp = lineClamp;
+  els.mockText2.classList.toggle('blurred', Boolean(s.spoilerBlurEnabled));
+
   const basePreview =
     s.language === 'en'
       ? 'This podcast moment was insane! The turning point at 1:23:45 changed the whole episode.'
       : 'Esse momento do podcast foi absurdo! A virada na conversa aos 1:23:45 mudou tudo no episódio inteiro.';
   els.mockText.textContent =
     s.stripLeadingTimestamp !== false ? basePreview : `01:23:45 - ${basePreview}`;
+  const secondaryPreview =
+    s.language === 'en' ? 'Look at that reaction!' : 'Olha a reação nessa hora!';
+  els.mockText2.textContent =
+    s.stripLeadingTimestamp !== false ? secondaryPreview : `01:23:41 - ${secondaryPreview}`;
 
   // Position mock stage alignment based on positionPreset
   const st = els.mockStage.style;
@@ -461,19 +549,28 @@ function updateLivePreview(s) {
 
 function playPreviewAnimation() {
   const s = currentSettings;
-  if (!s || s.animationType === 'none') return;
-  const speed = Number(s.animationSpeedMs) || 240;
+  if (!s) return;
+  const animType = s.animationType || 'slide-up';
+  const animClasses = ['cc-anim-fade', 'cc-anim-slide-up', 'cc-anim-slide-side', 'cc-anim-pop'];
+  const bubbles = [els.mockBubble, els.mockBubbleSecondary].filter((el) => el && !el.hidden);
 
-  let keyframes = [{ opacity: 0 }, { opacity: 1 }];
-  if (s.animationType === 'slide-up') {
-    keyframes = [{ opacity: 0, transform: 'translateY(14px)' }, { opacity: 1, transform: 'translateY(0)' }];
-  } else if (s.animationType === 'slide-side') {
-    keyframes = [{ opacity: 0, transform: 'translateX(18px)' }, { opacity: 1, transform: 'translateX(0)' }];
-  } else if (s.animationType === 'pop') {
-    keyframes = [{ opacity: 0, transform: 'scale(0.88)' }, { opacity: 1, transform: 'scale(1)' }];
+  for (const el of bubbles) {
+    el.classList.remove(...animClasses);
+    el.style.animationDelay = '';
+    void el.offsetWidth;
   }
 
-  els.mockBubble.animate(keyframes, { duration: speed, easing: 'cubic-bezier(0.22, 1, 0.36, 1)' });
+  if (animType === 'none') return;
+
+  const targetClass = `cc-anim-${animType}`;
+  if (!animClasses.includes(targetClass)) return;
+  const speed = Number(s.animationSpeedMs) || 240;
+
+  bubbles.forEach((el, idx) => {
+    el.style.setProperty('--cc-anim-speed', `${speed}ms`);
+    el.style.animationDelay = `${idx * 120}ms`;
+    el.classList.add(targetClass);
+  });
 }
 
 function playTestHypeSound() {
@@ -519,13 +616,137 @@ function formatKeyEventToShortcut(ev) {
   return [...mods, normalizedKey].join('+');
 }
 
-function bindTabs() {
-  for (const tab of els.navTabs) {
-    tab.addEventListener('click', () => {
-      const target = tab.dataset.tab;
-      for (const tBtn of els.navTabs) tBtn.classList.toggle('active', tBtn.dataset.tab === target);
-      for (const panel of els.tabPanels) panel.classList.toggle('active', panel.dataset.panel === target);
+function renderSupportArea(lang) {
+  const version = getManifestVersion('2.0.0');
+  els.aboutVersionPill.textContent = t('aboutVersionLabel', { version }, lang);
+
+  const { links, pix, reportBugUrl, privacyPolicyUrl } = getActiveSupportOptions();
+
+  while (els.aboutUtilityLinks.firstChild) {
+    els.aboutUtilityLinks.removeChild(els.aboutUtilityLinks.firstChild);
+  }
+  const utilityItems = [
+    { label: t('reportBugLink', {}, lang), url: reportBugUrl, icon: 'externalLink' },
+    { label: t('privacyPolicyLink', {}, lang), url: privacyPolicyUrl, icon: 'shield' }
+  ];
+  for (const item of utilityItems) {
+    if (!item.url) continue;
+    const a = document.createElement('a');
+    a.className = 'support-link-card';
+    a.href = item.url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    const svg = createSvgIcon(item.icon, { size: 15 });
+    if (svg) a.appendChild(svg);
+    const span = document.createElement('span');
+    span.textContent = item.label;
+    a.appendChild(span);
+    els.aboutUtilityLinks.appendChild(a);
+  }
+
+  while (els.supportLinksGrid.firstChild) {
+    els.supportLinksGrid.removeChild(els.supportLinksGrid.firstChild);
+  }
+  for (const item of links) {
+    const a = document.createElement('a');
+    a.className = 'support-link-card';
+    a.href = item.url;
+    a.target = '_blank';
+    a.rel = 'noopener noreferrer';
+    const svg = createSvgIcon(item.icon || 'externalLink', { size: 15 });
+    if (svg) a.appendChild(svg);
+    const span = document.createElement('span');
+    span.textContent = item.label;
+    a.appendChild(span);
+    els.supportLinksGrid.appendChild(a);
+  }
+
+  while (els.pixQrBox.firstChild) {
+    els.pixQrBox.removeChild(els.pixQrBox.firstChild);
+  }
+
+  if (pix) {
+    els.pixSupportCard.hidden = false;
+    els.pixLabelTitle.textContent = pix.label;
+    els.pixKeyText.textContent = pix.key;
+    const brCode = buildPixBrCode({
+      pixKey: pix.key,
+      merchantName: 'CHRONOCHAT',
+      merchantCity: 'BRASIL'
     });
+    const qrSvg = createQrSvgElement(brCode, {
+      size: 120,
+      fg: '#0d111a',
+      bg: '#ffffff',
+      quietZone: 2
+    });
+    if (qrSvg) {
+      els.pixQrBox.appendChild(qrSvg);
+    }
+  } else {
+    els.pixSupportCard.hidden = true;
+  }
+}
+
+async function refreshCacheStats() {
+  const lang = currentSettings?.language || 'pt-BR';
+  try {
+    const tabs = await queryTabs({ url: 'https://www.youtube.com/*' });
+    if (!tabs.length) {
+      els.cacheStatusText.textContent = t('cacheNoTabHint', {}, lang);
+      els.btnClearCache.disabled = true;
+      return;
+    }
+    let count = null;
+    for (const tab of tabs) {
+      try {
+        const res = await sendTabMessage(tab.id, { type: 'CHRONOCHAT_GET_CACHE_STATS' });
+        if (res?.ok && typeof res.count === 'number') {
+          count = res.count;
+          break;
+        }
+      } catch {
+        // Tab without active content script yet.
+      }
+    }
+    if (count === null) {
+      els.cacheStatusText.textContent = t('cacheNoTabHint', {}, lang);
+      els.btnClearCache.disabled = true;
+    } else if (count === 1) {
+      els.cacheStatusText.textContent = t('cacheCountSingle', {}, lang);
+      els.btnClearCache.disabled = false;
+    } else {
+      const formatted = count.toLocaleString(lang === 'en' ? 'en-US' : 'pt-BR');
+      els.cacheStatusText.textContent = t('cacheCountText', { count: formatted }, lang);
+      els.btnClearCache.disabled = false;
+    }
+  } catch {
+    els.cacheStatusText.textContent = t('cacheNoTabHint', {}, lang);
+    els.btnClearCache.disabled = true;
+  }
+}
+
+function bindTabs() {
+  const activateTab = (target, syncUrl = true) => {
+    for (const tBtn of els.navTabs) tBtn.classList.toggle('active', tBtn.dataset.tab === target);
+    for (const panel of els.tabPanels) panel.classList.toggle('active', panel.dataset.panel === target);
+    els.workspace.classList.toggle('no-preview', target === 'shortcuts' || target === 'about');
+    if (syncUrl) {
+      const nextUrl = `?tab=${encodeURIComponent(target)}`;
+      window.history.replaceState(null, '', nextUrl);
+    }
+    if (target === 'shortcuts') {
+      refreshCacheStats();
+    }
+  };
+
+  for (const tab of els.navTabs) {
+    tab.addEventListener('click', () => activateTab(tab.dataset.tab, true));
+  }
+
+  const requestedTab = new URLSearchParams(window.location.search).get('tab');
+  if (requestedTab && els.navTabs.some((btn) => btn.dataset.tab === requestedTab)) {
+    activateTab(requestedTab, false);
   }
 }
 
@@ -534,11 +755,12 @@ function bindEvents() {
   const setLang = async (lang) => {
     await applyAndSave({ language: lang });
     applyLabels(lang);
+    renderSupportArea(lang);
     populateAllControls(currentSettings);
+    refreshCacheStats();
   };
   els.langPt.addEventListener('click', () => setLang('pt-BR'));
   els.langEn.addEventListener('click', () => setLang('en'));
-  els.language.addEventListener('change', () => setLang(els.language.value));
 
   // Theme presets
   for (const tile of els.themeTiles) {
@@ -551,17 +773,18 @@ function bindEvents() {
   }
 
   // Custom colors & glass sliders -> switch themePreset to 'custom'
-  const bindColor = (input, key) => {
+  const bindColor = (input, hexEl, key) => {
     input.addEventListener('input', () => {
+      if (hexEl) hexEl.textContent = input.value;
       debouncedSave({ themePreset: 'custom', [key]: input.value });
       els.badgeCustomTheme.hidden = false;
       for (const tile of els.themeTiles) tile.classList.remove('active');
     });
   };
-  bindColor(els.bgColor, 'bgColor');
-  bindColor(els.textColor, 'textColor');
-  bindColor(els.accentColor, 'accentColor');
-  bindColor(els.borderColor, 'borderColor');
+  bindColor(els.bgColor, els.hexBgColor, 'bgColor');
+  bindColor(els.textColor, els.hexTextColor, 'textColor');
+  bindColor(els.accentColor, els.hexAccentColor, 'accentColor');
+  bindColor(els.borderColor, els.hexBorderColor, 'borderColor');
 
   const bindCustomRange = (input, valEl, key, transform, unit) => {
     input.addEventListener('input', () => {
@@ -624,7 +847,10 @@ function bindEvents() {
   });
 
   bindSimpleRange(els.baseDuration, els.valBaseDuration, 'baseDurationSec', (v) => v, 's');
-  bindCheck(els.dynamicReading, 'dynamicReadingTime');
+  els.dynamicReading.addEventListener('change', () => {
+    setSubControlsEnabled(els.subDynamicReading, els.dynamicReading.checked);
+    applyAndSave({ dynamicReadingTime: els.dynamicReading.checked });
+  });
   bindSimpleRange(els.wps, els.valWps, 'wordsPerSecond', (v) => v, '');
   bindSimpleRange(els.timeOffset, els.valTimeOffset, 'timeOffsetSec', (v) => v, 's');
   bindSimpleRange(els.maxSimultaneous, els.valMaxSimultaneous, 'maxSimultaneous', (v) => v, '');
@@ -643,7 +869,11 @@ function bindEvents() {
   els.sort.addEventListener('change', () => applyAndSave({ sortOrder: els.sort.value === 'newest' ? 'newest' : 'top' }));
   bindCheck(els.replies, 'includeReplies');
   els.minLikes.addEventListener('change', () => applyAndSave({ minLikes: Math.max(0, Number(els.minLikes.value) || 0) }));
-  els.minLen.addEventListener('change', () => applyAndSave({ minTextLength: Math.max(0, Number(els.minLen.value) || 0) }));
+  els.minChars.addEventListener('change', () => {
+    const val = Math.min(30, Math.max(0, Math.round(Number(els.minChars.value) || 0)));
+    els.minChars.value = String(val);
+    applyAndSave({ minCommentChars: val, minTextLength: val });
+  });
   els.maxLen.addEventListener('change', () => applyAndSave({ maxTextLength: Math.max(0, Number(els.maxLen.value) || 0) }));
 
   for (const btn of els.topPresets) {
@@ -664,7 +894,6 @@ function bindEvents() {
   bindCheck(els.applyTopHm, 'applyTopLimitToHeatmapAndRadar');
   bindSimpleRange(els.cooldownSec, els.valCooldownSec, 'minOverlayCooldownSec', (v) => v, 's');
   bindCheck(els.filterEmpty, 'filterEmptyTimestamps');
-  bindSimpleRange(els.minChars, els.valMinChars, 'minCommentChars', (v) => v, '');
   bindCheck(els.filterBookmarks, 'filterBookmarkComments');
   bindCheck(els.stripLeadingTs, 'stripLeadingTimestamp');
   bindCheck(els.spoilerBlur, 'spoilerBlurEnabled');
@@ -707,24 +936,45 @@ function bindEvents() {
   });
 
   // Tab 4: Extras & Heatmap
-  bindCheck(els.hmEnabled, 'heatmapEnabled');
+  els.hmEnabled.addEventListener('change', () => {
+    setSubControlsEnabled(els.subHeatmap, els.hmEnabled.checked);
+    applyAndSave({ heatmapEnabled: els.hmEnabled.checked });
+  });
   bindCheck(els.hideYtHeatmap, 'hideYoutubeHeatmap');
   els.timelineStyle.addEventListener('change', () => {
     const style = els.timelineStyle.value;
-    applyAndSave({ timelineStyle: style, heatmapEnabled: style !== 'disabled' });
+    const nextHm = style !== 'disabled';
+    els.hmEnabled.checked = nextHm;
+    setSubControlsEnabled(els.subHeatmap, nextHm);
+    applyAndSave({ timelineStyle: style, heatmapEnabled: nextHm });
   });
   bindCheck(els.ultraClean, 'timelineUltraClean');
   bindCheck(els.hmTooltip, 'heatmapTooltipEnabled');
-  els.hmColor.addEventListener('input', () => debouncedSave({ heatmapColor: els.hmColor.value }));
+  bindCheck(els.peakSummary, 'peakSummaryEnabled');
+  els.hmColor.addEventListener('input', () => {
+    els.hexHmColor.textContent = els.hmColor.value;
+    debouncedSave({ heatmapColor: els.hmColor.value });
+  });
   bindSimpleRange(els.hmHeight, els.valHmHeight, 'heatmapHeightPx', (v) => v, 'px');
   bindSimpleRange(els.hmOpacity, els.valHmOpacity, 'heatmapOpacity', (v) => v, '%');
   bindSimpleRange(els.markerDensity, els.valMarkerDensity, 'markerDensity', (v) => v, '/5');
   bindCheck(els.radarBtn, 'radarButtonEnabled');
   bindCheck(els.quickTsBtn, 'quickTimestampBtnEnabled');
-  bindCheck(els.hypeSound, 'hypeSoundEnabled');
+  bindCheck(els.editorMode, 'editorModeEnabled');
+  els.hypeSound.addEventListener('change', () => {
+    setSubControlsEnabled(els.subHypeSound, els.hypeSound.checked);
+    applyAndSave({ hypeSoundEnabled: els.hypeSound.checked });
+  });
   bindSimpleRange(els.hypeVolume, els.valHypeVolume, 'hypeSoundVolume', (v) => v / 100, '%');
   els.hypeThreshold.addEventListener('change', () => applyAndSave({ hypeLikeThreshold: Math.max(1, Number(els.hypeThreshold.value) || 50) }));
   els.btnTestSound.addEventListener('click', playTestHypeSound);
+  els.screenshotEnabled.addEventListener('change', () => {
+    setSubControlsEnabled(els.subScreenshot, els.screenshotEnabled.checked);
+    applyAndSave({ screenshotEnabled: els.screenshotEnabled.checked });
+  });
+  els.screenshotAction.addEventListener('change', () => applyAndSave({ screenshotAction: els.screenshotAction.value }));
+  els.screenshotFormat.addEventListener('change', () => applyAndSave({ screenshotFormat: els.screenshotFormat.value }));
+  bindCheck(els.screenshotWatermark, 'screenshotWatermark');
 
   // Tab 5: Shortcuts Recorder & Backup
   for (const input of els.shortcutInputs) {
@@ -736,7 +986,7 @@ function bindEvents() {
     input.addEventListener('blur', () => {
       input.classList.remove('recording');
       if (input.dataset.prev !== undefined) {
-        input.value = currentSettings.shortcuts?.[input.dataset.sc] || input.dataset.prev;
+        input.value = currentSettings.shortcuts?.[input.dataset.sc] ?? input.dataset.prev;
       }
     });
     input.addEventListener('keydown', async (ev) => {
@@ -745,15 +995,39 @@ function bindEvents() {
         input.blur();
         return;
       }
+      const scKey = input.dataset.sc;
+      if (ev.key === 'Backspace' || ev.key === 'Delete') {
+        await applyAndSave({ shortcuts: { [scKey]: '' } });
+        input.dataset.prev = '';
+        input.value = '';
+        input.blur();
+        return;
+      }
       const combo = formatKeyEventToShortcut(ev);
       if (!combo) return;
-      const scKey = input.dataset.sc;
       await applyAndSave({ shortcuts: { [scKey]: combo } });
       input.dataset.prev = combo;
       input.value = combo;
       input.blur();
     });
   }
+
+  els.btnClearCache.addEventListener('click', async () => {
+    const lang = currentSettings?.language || 'pt-BR';
+    try {
+      const tabs = await queryTabs({ url: 'https://www.youtube.com/*' });
+      await Promise.all(
+        tabs.map((tab) =>
+          sendTabMessage(tab.id, { type: 'CHRONOCHAT_CLEAR_ALL_CACHE' }).catch(() => {})
+        )
+      );
+      els.cacheStatusText.textContent = t('cacheClearedNotice', {}, lang);
+      showSavedNotice();
+      setTimeout(() => refreshCacheStats(), 900);
+    } catch {
+      // Ignore tab errors.
+    }
+  });
 
   bindCheck(els.enabled, 'enabled');
   bindCheck(els.debug, 'debugMode');
@@ -807,12 +1081,29 @@ function bindEvents() {
     updateLivePreview(currentSettings);
     showSavedNotice();
   });
+
+  let pixCopiedTimer = null;
+  els.btnCopyPix.addEventListener('click', async () => {
+    const { pix } = getActiveSupportOptions();
+    if (!pix?.key) return;
+    try {
+      await navigator.clipboard.writeText(pix.key);
+      els.pixCopiedBadge.hidden = false;
+      clearTimeout(pixCopiedTimer);
+      pixCopiedTimer = setTimeout(() => {
+        els.pixCopiedBadge.hidden = true;
+      }, 2200);
+    } catch {
+      // Clipboard blocked in restricted context.
+    }
+  });
 }
 
 async function init() {
   currentSettings = await getSettings();
   bindTabs();
   applyLabels(currentSettings.language);
+  renderSupportArea(currentSettings.language);
   populateAllControls(currentSettings);
   updateLivePreview(currentSettings);
   bindEvents();

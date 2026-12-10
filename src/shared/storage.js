@@ -5,6 +5,12 @@
  */
 
 import {
+  addStorageListener,
+  hasStorageArea,
+  storageGet,
+  storageSet
+} from './browser-compat.js';
+import {
   DEFAULT_SETTINGS,
   LIMITS,
   THEME_PRESETS,
@@ -125,9 +131,31 @@ export function mergeWithDefaults(raw) {
   merged.hideYoutubeHeatmap = Boolean(merged.hideYoutubeHeatmap);
   merged.timelineUltraClean = Boolean(merged.timelineUltraClean);
   merged.heatmapTooltipEnabled = merged.heatmapTooltipEnabled !== false;
+  merged.peakSummaryEnabled = merged.peakSummaryEnabled !== false;
+  merged.radarAutoSync = Boolean(merged.radarAutoSync);
   merged.heatmapHeightPx = clampNumber(merged.heatmapHeightPx, 14, 48, base.heatmapHeightPx);
   merged.heatmapOpacity = clampNumber(merged.heatmapOpacity, 15, 100, base.heatmapOpacity);
   merged.markerDensity = clampNumber(merged.markerDensity, 1, 5, base.markerDensity);
+
+  // Screenshot & Editor Mode normalization
+  merged.screenshotEnabled = merged.screenshotEnabled !== false;
+  merged.screenshotAction = ['copy', 'download', 'copy-and-download'].includes(merged.screenshotAction)
+    ? merged.screenshotAction
+    : base.screenshotAction;
+  merged.screenshotWatermark = Boolean(merged.screenshotWatermark);
+  merged.screenshotFormat = merged.screenshotFormat === 'jpeg' ? 'jpeg' : 'png';
+
+  merged.editorModeEnabled = merged.editorModeEnabled !== false;
+  merged.editorTopCount = Math.round(clampNumber(merged.editorTopCount, 5, 50, base.editorTopCount));
+  merged.editorFps = [24, 25, 29.97, 30, 60].includes(Number(merged.editorFps))
+    ? Number(merged.editorFps)
+    : base.editorFps;
+  merged.editorPreRollSec = Math.round(clampNumber(merged.editorPreRollSec, 0, 60, base.editorPreRollSec));
+  merged.editorPostRollSec = Math.round(clampNumber(merged.editorPostRollSec, 5, 120, base.editorPostRollSec));
+  merged.editorSortBy = merged.editorSortBy === 'hype' ? 'hype' : 'chrono';
+  merged.editorPeakWindowSec = Math.round(clampNumber(merged.editorPeakWindowSec, 10, 60, base.editorPeakWindowSec));
+  merged.editorMinPeakGapSec = Math.round(clampNumber(merged.editorMinPeakGapSec, 15, 300, base.editorMinPeakGapSec));
+  merged.editorIncludeIntroChapter = merged.editorIncludeIntroChapter !== false;
 
   // Sync preset visual tokens if a built-in preset is active and caller didn't override to custom.
   if (merged.themePreset && merged.themePreset !== 'custom' && THEME_PRESETS[merged.themePreset]) {
@@ -142,29 +170,25 @@ export function mergeWithDefaults(raw) {
  * @returns {Promise<Record<string, unknown> | null>}
  */
 async function readRawFromStorage() {
-  if (typeof chrome === 'undefined' || !chrome.storage) {
-    return null;
-  }
-
-  if (chrome.storage.sync) {
+  if (hasStorageArea('sync')) {
     try {
-      const syncResult = await chrome.storage.sync.get(STORAGE_KEY);
+      const syncResult = await storageGet('sync', STORAGE_KEY);
       if (syncResult && syncResult[STORAGE_KEY]) {
         return syncResult[STORAGE_KEY];
       }
     } catch (err) {
-      logger.warn('storage', 'chrome.storage.sync.get failed, falling back to local:', err);
+      logger.warn('storage', 'storage.sync.get failed, falling back to local:', err);
     }
   }
 
-  if (chrome.storage.local) {
+  if (hasStorageArea('local')) {
     try {
-      const localResult = await chrome.storage.local.get(STORAGE_KEY);
+      const localResult = await storageGet('local', STORAGE_KEY);
       if (localResult && localResult[STORAGE_KEY]) {
         return localResult[STORAGE_KEY];
       }
     } catch (err) {
-      logger.warn('storage', 'chrome.storage.local.get failed:', err);
+      logger.warn('storage', 'storage.local.get failed:', err);
     }
   }
 
@@ -177,25 +201,21 @@ async function readRawFromStorage() {
  * @returns {Promise<void>}
  */
 async function writeRawToStorage(settings) {
-  if (typeof chrome === 'undefined' || !chrome.storage) {
-    return;
-  }
-
   const payload = { [STORAGE_KEY]: settings };
 
-  if (chrome.storage.local) {
+  if (hasStorageArea('local')) {
     try {
-      await chrome.storage.local.set(payload);
+      await storageSet('local', payload);
     } catch (err) {
-      logger.warn('storage', 'chrome.storage.local.set failed:', err);
+      logger.warn('storage', 'storage.local.set failed:', err);
     }
   }
 
-  if (chrome.storage.sync) {
+  if (hasStorageArea('sync')) {
     try {
-      await chrome.storage.sync.set(payload);
+      await storageSet('sync', payload);
     } catch (err) {
-      logger.warn('storage', 'chrome.storage.sync.set failed, data kept in local:', err);
+      logger.warn('storage', 'storage.sync.set failed, data kept in local:', err);
     }
   }
 }
@@ -258,10 +278,6 @@ export async function resetSettings() {
  * @returns {() => void} Unsubscribe function.
  */
 export function onSettingsChanged(callback) {
-  if (typeof chrome === 'undefined' || !chrome.storage?.onChanged) {
-    return () => {};
-  }
-
   const listener = (changes, areaName) => {
     if (areaName !== 'sync' && areaName !== 'local') return;
     if (!changes[STORAGE_KEY]) return;
@@ -270,6 +286,5 @@ export function onSettingsChanged(callback) {
     callback(nextSettings);
   };
 
-  chrome.storage.onChanged.addListener(listener);
-  return () => chrome.storage.onChanged.removeListener(listener);
+  return addStorageListener(listener);
 }

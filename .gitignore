@@ -33,3 +33,8 @@ yarn-error.log*
 .env
 .env.*
 test_*.mjs
+
+# Local AI rules and agent workspace config
+.agent/
+rules.md
+plano_*.md

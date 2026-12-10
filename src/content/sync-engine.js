@@ -443,6 +443,7 @@ export class SyncEngine {
     const demoEntry = {
       id: `demo_${Date.now()}`,
       commentId: `demo_${Date.now()}`,
+      isDemo: true,
       author: 'ChronoChat Demo',
       authorChannelId: null,
       avatarUrl: null,

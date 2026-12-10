@@ -2,22 +2,43 @@
 
 All notable changes to **ChronoChat for YouTube** are documented in this file.
 
-## [1.1.0] — 2026-12-09
+## [2.0.0] - 2026-12-10
+
+### Added
+- **Firefox (Manifest V3 / Gecko 121+) Support:**
+  - Added cross-browser WebExtension adapter (`src/shared/browser-compat.js`) normalizing `browser.*` and `chrome.*` Promises/callbacks across storage, runtime, tabs, and i18n.
+  - Added `manifest.firefox.json` with `browser_specific_settings.gecko` (`strict_min_version: "121.0"`), eager same-origin `page-bridge.js` injection fallback, and zero-dependency `scripts/pack.mjs` to generate `chronochat-youtube-v2.0.0-chromium.zip` and `chronochat-youtube-v2.0.0-firefox.zip` inside `dist/`.
+- **Comment Screenshot Capture (`Alt + S`):**
+  - Renders the current `<video>` frame + styled comment card onto a local `<canvas>` (`src/content/screenshot-capture.js`) with CORS-safe avatar loading, monogram fallback, custom font family support, up to 8 wrapped lines, DRM/tainted error guard, optional video title/brand footer, and automatic download fallback if clipboard image writes are restricted.
+- **Cuts Editor Mode (`src/shared/cut-exporter.js`):**
+  - Added **Cuts** tab inside the Radar drawer detecting hype clusters with duration-adaptive minimum peak gap, pre/post-roll margin controls, inline title editing, and 100% client-side export to **YouTube Chapters (`.txt` / clipboard)**, **CMX 3600 EDL (`.edl`)** for DaVinci Resolve / Premiere Pro, **FCP7 XML (`.xml`)**, and **UTF-8 CSV (`.csv`)**.
+- **Local Peak Summarizer (`src/shared/peak-summarizer.js`):**
+  - Clicking any heatmap peak or cut card opens a deterministic local topic and highlight summary popover (with progressive optional support for Chrome Built-in AI `Summarizer` when available).
+- **Synchronized Follow Mode in Radar (`Follow video`):**
+  - Added `radarAutoSync` toggle using `O(log n)` binary search to highlight active comments with an inline `Now` badge, smooth scroll tracking, smart pause on manual scroll with a `Back to H:MM:SS` resume pill, live Anti-Spoiler blur updates, and immediate highlight when clicking an entry.
+- **Real First-Party Likes, Direct Reply & Autoplay Guard:**
+  - Authenticated `POST /youtubei/v1/next` and `/youtubei/v1/comment/perform_comment_action` requests using `SAPISIDHASH` / `SAPISID1PHASH` / `SAPISID3PHASH`, token refresh fallback, DOM `#like-button` fallback, and IndexedDB `schemaVersion: 2` invalidation so loaded comments retain like tokens.
+  - Non-overlapping flexbox header and hover action bar (`Paused`, `View / reply to comment`, `Screenshot`) across overlay cards, expand modal, Danmaku, and Radar.
+  - Opening external `watch?v=...&lc=...#cc-focus-comment` / `#cc-reply-comment` tabs neutralizes YouTube autoplay during the first 3 seconds, scrolls cleanly to the highlighted comment, focuses the reply box when requested, and cleans the URL hash.
+- **Minimalist SVG UI & Support Area:**
+  - Replaced UI emojis with inline monochrome SVG icons (`src/shared/icons.js`), standardized Sentence case labels, added a local pure-JS Pix BR Code EMV + SVG QR Code generator (`src/shared/pix-qr.js`), centralized support links (`src/shared/support-links.js`), `#hex` readouts, parent-toggle disabled states, shortcut clearing (`Backspace`/`Delete`), and IndexedDB cache count/clear tools in Options.
+
+## [1.1.0] - 2026-12-09
 
 ### Added
 - **Anti-Noise & Anti-Bookmark Comment Filters:**
-  - Automatically discards timestamp-only comments (`47:29`, `1:12:04 -`) with fewer than `minCommentChars` real characters (configurable `0–30`, default `3`) across overlay, Hype Heatmap, and Radar Drawer.
+  - Automatically discards timestamp-only comments (`47:29`, `1:12:04 -`) with fewer than `minCommentChars` real characters (configurable `0-30`, default `3`) across overlay, Hype Heatmap, and Radar Drawer.
   - Automatically filters short personal bookmark comments in PT-BR and EN (e.g., `"parei aqui"`, `"salvo"`, `"marcado"`, `"stopped here"`, `"saved"`, `"checkpoint"`) so they do not clutter playback or skew hype curves.
   - Strips redundant leading timestamps matching the card badge (`47:29 - melhor cena` -> `melhor cena`) when rendering overlay cards (`stripLeadingTimestamp`, enabled by default).
 - **Configurable Top X Curation & Cooldown:**
   - Added `topCommentsLimit` (`0` = All, or Top N) to display only the highest-ranked timestamps during playback (sorted chronologically for `O(log n)` binary search), with configurable priority boost for pinned and creator-hearted comments (`alwaysIncludeCreatorAndPinned`).
   - Added optional `applyTopLimitToHeatmapAndRadar` toggle so Heatmap and Radar can either retain all valid timestamps (default) or mirror the Top X selection.
-  - Added `minOverlayCooldownSec` (`0–120s`) to space overlay bubbles across scenes (automatically reset on manual seek).
+  - Added `minOverlayCooldownSec` (`0-120s`) to space overlay bubbles across scenes (automatically reset on manual seek).
 - **Popup & Options Curation Controls:**
   - Added live **Top X** quick chips (`All`, `Top 25`, `Top 50`, `Top 100`) + custom numeric input in the popup, along with transparent filtered/displayed counts in the status bar.
-  - Added dedicated **Top X Curation** and **Anti-Noise & Text Cleanup** controls in **Options → Filters** with full PT-BR / EN localization.
+  - Added dedicated **Top X Curation** and **Anti-Noise & Text Cleanup** controls in **Options > Filters** with PT-BR and EN localization.
 
-## [1.0.0] — 2026-12-09
+## [1.0.0] - 2026-12-09
 
 ### Added
 - **Manifest V3 Zero-Build Architecture:** Pure HTML5, CSS3, and ES6+ JavaScript ready for direct *Load Unpacked* installation across Chrome, Brave, Edge, and Opera.
@@ -26,6 +47,6 @@ All notable changes to **ChronoChat for YouTube** are documented in this file.
 - **Robust Timestamp Parser:** Supports `M:SS`, `MM:SS`, `H:MM:SS`, and `HH:MM:SS`, filters false positives (`24/25`, dates, `AM/PM`, decimals, out-of-range values), validates against `video.duration`, and extracts multi-timestamp lines with per-line context.
 - **O(log n) Sync Engine & 4 Overlay Modes:** Binary-search playback synchronization with `seeked` window recovery, dynamic word-based reading duration, priority modes (`top-likes`, `chronological`, `random`), ad detection, and Shadow DOM isolated `Pill`, `Live Stack`, `Danmaku`, and `Spotlight` modes.
 - **Timeline Hype Heatmap & Clean Bar Controls:** 100-bucket weighted SVG curve, interactive markers with density clustering, anti-collision hover tooltip positioned cleanly above YouTube's `.ytp-tooltip` preview, native YouTube heatmap toggle, and **Ultra Clean** hover-only mode.
-- **Radar Drawer & `+ Time` Button:** Searchable Shadow DOM drawer (`Alt+R`) with filters and hype-peak navigation, plus theme-adaptive `⏱️ Insert` button inside YouTube's comment box.
-- **Popup & 5-Tab Customization Dashboard:** Quick popup with 3x3 position grid, theme chips, live controls, channel mute, and demo simulator (`🧪 Simular Balão Agora`), alongside a full options page featuring live interactive preview, custom colors/glass/typography, anti-spoiler keyword tags, shortcut recorder, Web Audio hype chime, and JSON import/export backup.
+- **Radar Drawer & `+ Time` Button:** Searchable Shadow DOM drawer (`Alt+R`) with filters and hype-peak navigation, plus theme-adaptive `Insert` button inside YouTube's comment box.
+- **Popup & 5-Tab Settings Dashboard:** Quick popup with 3x3 position grid, theme chips, live controls, channel mute, and demo simulator, alongside a full options page featuring live interactive preview, custom colors/glass/typography, anti-spoiler keyword tags, shortcut recorder, Web Audio hype chime, and JSON import/export backup.
 - **Player Shortcut Toasts & Brand Icons:** Isolated Shadow DOM toast notifications for all keyboard shortcuts plus original SVG/PNG brand icons (`16px`, `48px`, `128px`).

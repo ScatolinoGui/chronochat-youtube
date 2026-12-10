@@ -1,11 +1,11 @@
 :root {
   color-scheme: dark;
-  --cc-bg: #0c0f18;
-  --cc-surface: #151a28;
-  --cc-surface-2: #1c2234;
-  --cc-border: rgba(255, 255, 255, 0.09);
-  --cc-text: #f8fafc;
-  --cc-muted: #94a3b8;
+  --cc-bg: #0d111a;
+  --cc-surface: #131823;
+  --cc-surface-2: #1a2130;
+  --cc-border: #1e2636;
+  --cc-text: #eef2f8;
+  --cc-muted: #8f9bb3;
   --cc-accent: #ff3b5c;
   --cc-ok: #22c55e;
   --cc-warn: #f59e0b;
@@ -15,6 +15,26 @@
   box-sizing: border-box;
   margin: 0;
   padding: 0;
+  scrollbar-width: thin;
+  scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+}
+
+*::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+*::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+*::-webkit-scrollbar-thumb {
+  background: rgba(255, 255, 255, 0.2);
+  border-radius: 999px;
+}
+
+*::-webkit-scrollbar-thumb:hover {
+  background: rgba(255, 255, 255, 0.34);
 }
 
 body {
@@ -79,9 +99,11 @@ body {
 .lang-btn {
   border: none;
   background: transparent;
+  color: var(--cc-text);
   border-radius: 6px;
-  padding: 2px 6px;
-  font-size: 13px;
+  padding: 3px 7px;
+  font-size: 11px;
+  font-weight: 700;
   cursor: pointer;
   opacity: 0.6;
   transition: background 140ms ease, opacity 140ms ease;
@@ -206,6 +228,10 @@ body {
 }
 
 .btn-mini {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 5px;
   border: 1px solid var(--cc-border);
   background: var(--cc-surface-2);
   color: var(--cc-text);
@@ -260,6 +286,10 @@ body {
 /* Simulate Button */
 .btn-simulate {
   width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
   border: 1px solid rgba(255, 59, 92, 0.45);
   border-radius: 10px;
   padding: 8px 12px;
@@ -309,7 +339,10 @@ body {
   background: rgba(255, 59, 92, 0.16);
 }
 .mode-icon {
-  font-size: 14px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  color: var(--cc-text);
 }
 .mode-name {
   font-size: 10.5px;
@@ -371,6 +404,17 @@ body {
   background: var(--cc-accent);
   border-style: solid;
   border-color: #ffffff;
+}
+
+.custom-pos-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.custom-pos-row[hidden] {
+  display: none;
 }
 
 .custom-pos-badge {
@@ -529,6 +573,10 @@ body {
 
 .btn-options {
   width: 100%;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
   border: none;
   border-radius: 9px;
   padding: 9px 12px;
@@ -542,12 +590,32 @@ body {
   filter: brightness(1.08);
 }
 
-.github-link {
+.popup-links-row {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+}
+.links-sep {
+  font-size: 11px;
+  color: var(--cc-border);
+}
+.github-link,
+.support-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   font-size: 11px;
   color: var(--cc-muted);
   text-decoration: none;
+  background: none;
+  border: none;
+  padding: 0;
+  cursor: pointer;
+  font-family: inherit;
 }
-.github-link:hover {
+.github-link:hover,
+.support-link-btn:hover {
   color: var(--cc-text);
   text-decoration: underline;
 }

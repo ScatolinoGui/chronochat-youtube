@@ -1,6 +1,6 @@
-# AGENTS.md — ChronoChat for YouTube
+# AGENTS.md: ChronoChat for YouTube
 
-Este documento define o plano técnico, a arquitetura obrigatória e as regras de engenharia que devem ser seguidas em todas as etapas de desenvolvimento da extensão open source **ChronoChat for YouTube** (compatível com navegadores Chromium: Chrome, Brave, Edge, Opera).
+Este documento define o plano técnico, a arquitetura obrigatória e as regras de engenharia que devem ser seguidas em todas as etapas de desenvolvimento da extensão open source **ChronoChat for YouTube** (compatível com navegadores Chromium: Chrome, Brave, Edge, Opera, e Mozilla Firefox 121+).
 
 ---
 
@@ -84,43 +84,51 @@ Este documento define o plano técnico, a arquitetura obrigatória e as regras d
 ```text
 chronochat-youtube/
 ├── AGENTS.md                        # Plano técnico e regras obrigatórias (este arquivo)
-├── manifest.json                    # Configuração Manifest V3, permissões e web_accessible_resources
+├── manifest.json                    # Manifesto V3 Chromium (Load Unpacked)
+├── manifest.firefox.json            # Manifesto V3 Mozilla Firefox (Gecko 121+)
+├── scripts/
+│   └── pack.mjs                     # Empacotador Node.js zero-dependências para dist/*.zip (Chromium e Firefox)
 ├── assets/
-│   └── icons/                       # Ícones da extensão: icon16.png, icon48.png, icon128.png
+│   └── icons/                       # Ícones da extensão: icon.svg, icon16.png, icon48.png, icon128.png
 └── src/
     ├── shared/
+    │   ├── browser-compat.js        # Camada de compatibilidade WebExtension (browser.* e chrome.*)
+    │   ├── cut-exporter.js          # Detecção de picos e exportação local (YouTube Chapters, EDL, FCP7 XML, CSV)
     │   ├── defaults.js              # Configurações padrão, limites (200 a Ilimitado), presets de temas e constantes
     │   ├── i18n.js                  # Dicionário de traduções PT-BR e EN + helper t(key, vars)
-    │   ├── storage.js               # Wrapper seguro de chrome.storage.sync com fallback para chrome.storage.local e listener reativo
-    │   └── timestamp-parser.js      # Parser de timestamps (M:SS a HH:MM:SS), anti-falsos positivos, validação e sanitização segura
+    │   ├── icons.js                 # Fábrica segura de ícones SVG inline via createElementNS
+    │   ├── peak-summarizer.js       # Motor local de resumo de picos (tópicos + destaques + Chrome Summarizer opcional)
+    │   ├── pix-qr.js                # Gerador local de payload BR Code EMV + matriz QR Code em SVG
+    │   ├── storage.js               # Wrapper seguro de storage.sync com fallback para storage.local e listener reativo
+    │   ├── support-links.js         # Links centralizados de apoio e utilidades com validação https://
+    │   └── timestamp-parser.js      # Parser de timestamps (M:SS a HH:MM:SS), filtros anti-ruído, deep links lc= e validação
     ├── content/
-    │   ├── page-bridge.js           # Script no MAIN world para leitura segura de ytcfg/ytInitialData e ponte InnerTube
-    │   ├── comment-fetcher.js       # Motor InnerTube (/youtubei/v1/next), paginação configurável, cache LRU por videoId, fallback DOM e progresso
-    │   ├── sync-engine.js           # Índice ordenado de timestamps com busca binária O(log n), fila de exibição, duração dinâmica e priorização
-    │   ├── overlay-ui.js            # UI no Shadow DOM (#chronochat-root): Pill, Live Stack, Danmaku, Spotlight, Drag & Drop, Anti-Spoiler e Hover-to-Freeze
-    │   ├── timeline-heatmap.js      # Gráfico SVG Hype Heatmap na barra de progresso, marcadores de picos e tooltip preview
-    │   ├── radar-drawer.js          # Gaveta lateral pesquisável no player + botão "+ Tempo" na caixa de comentários
-    │   └── main.js                  # Orquestrador SPA (yt-navigate-finish, AbortController, lifecycle do <video> e integração dos módulos)
+    │   ├── page-bridge.js           # Script no MAIN world para ytcfg/ytInitialData, InnerTube /next e SAPISIDHASH
+    │   ├── comment-fetcher.js       # Motor InnerTube (/youtubei/v1/next), paginação, cache IndexedDB v2, tokens de like e fallback DOM
+    │   ├── sync-engine.js           # Índice ordenado de timestamps com busca binária O(log n), curadoria Top X e fila de exibição
+    │   ├── overlay-ui.js            # UI no Shadow DOM (#chronochat-root): Pill, Live Stack, Danmaku, Spotlight, Like, Responder, Drag & Drop
+    │   ├── screenshot-capture.js    # Captura local em <canvas> com frame do vídeo + balão estilizado e fallback de download
+    │   ├── timeline-heatmap.js      # Gráfico SVG Hype Heatmap na barra, tooltip anti-colisão, resumo de picos e modo Barra Limpa
+    │   ├── radar-drawer.js          # Gaveta Radar (Comentários + Acompanhar vídeo + aba Cortes) e botão "+ Tempo"
+    │   └── main.js                  # Orquestrador SPA (yt-navigate-finish, AbortController, lifecycle do <video>, foco sem autoplay)
     ├── popup/
-    │   ├── popup.html               # Interface rápida da extensão (status do vídeo atual, troca rápida de modo, toggles, atalho para opções)
-    │   ├── popup.css                # Estilos do popup com suporte a tema claro/escuro
-    │   └── popup.js                 # Lógica do popup conectada ao storage e à aba ativa do YouTube
+    │   ├── popup.html               # Interface rápida da extensão (status, Top X, troca de modo, grade 3x3, atalhos)
+    │   ├── popup.css                # Estilos do popup com tema escuro e scrollbars finas
+    │   └── popup.js                 # Lógica do popup conectada ao storage e à aba ativa
     └── options/
-        ├── options.html             # Página completa de configurações (temas, modos, limites de comentários, filtros, idioma, debugMode)
+        ├── options.html             # Painel completo de configurações (6 abas + preview ao vivo + QR Pix)
         ├── options.css              # Estilos da página de opções
-        └── options.js               # Persistência, preview/presets de tema, reset para defaults e export/import se aplicável
+        └── options.js               # Persistência, preview ao vivo, gravador de atalhos, cache IndexedDB e backup JSON
 ```
 
 ---
 
 ## 4. Plano Técnico por Módulos
 
-### Etapa 1 — Fundação (`manifest.json` + `src/shared/*` + `assets/icons/`)
-1. **`manifest.json`**:
-   - Permissões mínimas: `storage`, `activeTab` (ou leitura via messaging apenas nas abas `youtube.com`).
-   - `host_permissions`: apenas `https://www.youtube.com/*` (se necessário para popup/comunicação; evitar permissões amplas).
-   - `content_scripts`: injetar `src/content/main.js` em `https://www.youtube.com/*` em `document_idle`.
-   - `web_accessible_resources`: expor `src/shared/*.js` e `src/content/*.js` exclusivamente para `https://www.youtube.com/*`.
+### Etapa 1: Fundação (`manifest.json`, `manifest.firefox.json`, `src/shared/*`, `assets/icons/`)
+1. **`manifest.json` e `manifest.firefox.json`**:
+   - Permissões mínimas: `storage`, `host_permissions` restrito a `https://www.youtube.com/*`.
+   - `manifest.firefox.json` inclui `browser_specific_settings.gecko` (`strict_min_version: "121.0"`), `options_ui` e injeção compatível do `page-bridge.js` via `web_accessible_resources`.
 2. **`src/shared/defaults.js`**:
    - Config padrão: `enabled: true`, `displayMode: 'stack'` (`'pill' | 'stack' | 'danmaku' | 'spotlight'`), `maxCommentsToFetch: 400` (`200`, `400`, `1000`, `2000`, `5000` ou `0` = Ilimitado), `language: 'pt-BR'` (`'pt-BR' | 'en'`), `themePreset: 'glass'` (presets de tema), `bgOpacity`, `fontSize`, `maxSimultaneous`, `spoilerBlurEnabled: false`, `heatmapEnabled: true`, `hoverToFreeze: true`, `priorityMode: 'top-likes'`, `customPosition`, `debugMode: false`.
 3. **`src/shared/i18n.js`**:
@@ -132,7 +140,7 @@ chronochat-youtube/
 6. **`assets/icons/`**:
    - Ícones nítidos em 16x16, 48x48 e 128x128px (PNG válidos gerados de forma limpa/programática sem dependências de runtime).
 
-### Etapa 2 — Coleta de Dados (`page-bridge.js` + `comment-fetcher.js`)
+### Etapa 2: Coleta de Dados (`page-bridge.js` + `comment-fetcher.js`)
 1. **`page-bridge.js`**:
    - Comunicação assíncrona baseada em `window.postMessage` com namespace exclusivo (`chronochat-bridge`) e `requestId`.
    - Extrai contexto InnerTube (`ytcfg`) e navega o JSON `ytInitialData` (suportando variações estruturais de `engagementPanels` e `itemSectionRenderer` para encontrar o `continuationCommand.token` da seção de comentários, preferindo ordenação ou padrão disponível).
@@ -143,7 +151,7 @@ chronochat-youtube/
    - Passa o texto pelo `timestamp-parser.js` gerando itens indexáveis (`{ id, commentId, timestamp, timestampText, contextText, fullText, author, avatarUrl, likes, likesCount, isPinned, isHearted }`).
    - Cache LRU em memória + cache persistente em **IndexedDB** (TTL 24h) por `videoId` e fallback DOM se InnerTube não estiver disponível.
 
-### Etapa 3 — Motor de Sincronização (`sync-engine.js`)
+### Etapa 3: Motor de Sincronização (`sync-engine.js`)
 - Recebe a lista de itens com timestamp, filtra por `video.duration` válida e ordena por `timestamp` crescente (desempate por `likesCount` decrescente e `isPinned`).
 - **Busca Binária O(log n):** localiza rapidamente a janela ativa para qualquer `video.currentTime`, inclusive após seeks manuais no vídeo.
 - **Fila de Exibição & Priorização:**
@@ -151,7 +159,7 @@ chronochat-youtube/
   - **Leitura Dinâmica:** calcula tempo de permanência na tela proporcional ao tamanho do texto (`baseDuration + chars * msPerChar`, limitado entre mínimo e máximo configuráveis) e respeita `playbackRate`.
   - Pausa a contagem de expiração quando `hoverToFreeze` está ativo ou vídeo pausado (configurável).
 
-### Etapa 4 — UI Isolada e Visualizações (`overlay-ui.js`, `timeline-heatmap.js`, `radar-drawer.js`)
+### Etapa 4: UI Isolada e Visualizações (`overlay-ui.js`, `timeline-heatmap.js`, `radar-drawer.js`, `screenshot-capture.js`)
 1. **`overlay-ui.js`**:
    - Monta `#chronochat-root` com Shadow DOM sobre `.html5-video-player`.
    - **4 Modos de Exibição:**
@@ -175,7 +183,7 @@ chronochat-youtube/
      - Resumo de status de carregamento (barra de progresso, total carregado, botão de carregar mais/recarregar).
    - Botão **`+ Tempo`** injetado de forma limpa na caixa de criação de comentário do YouTube (`ytd-comment-simplebox-renderer` / `ytd-commentbox`) que insere o timestamp formatado atual do vídeo (`MM:SS` ou `H:MM:SS`) diretamente no campo de texto editável.
 
-### Etapa 5 — Orquestração, Popup e Opções (`main.js`, `src/popup/*`, `src/options/*`)
+### Etapa 5: Orquestração, Popup e Opções (`main.js`, `src/popup/*`, `src/options/*`)
 - **`main.js`**: conecta todos os módulos, gerencia mensagens `chrome.runtime.onMessage` vindas do popup (obter status atual do vídeo/carregamento, alternar modo/visibilidade, abrir Radar Drawer, recarregar comentários), reage a mudanças de settings em tempo real e garante teardown perfeito entre navegações SPA.
 - **`popup/*`**: painel rápido e responsivo mostrando estado da página atual (se é um vídeo do YouTube, progresso de comentários coletados, total de timestamps), switch liga/desliga, seletor dos 4 modos, toggle de Anti-Spoiler e Heatmap, botão para abrir a gaveta Radar e link para `options.html`.
 - **`options/*`**: painel completo com todas as preferências, seleção de tema visual com preview ao vivo, seletor de quantidade máxima de comentários (`200` até `Ilimitado`), ordenação, respostas, idioma (`PT-BR` / `EN`), configurações de Danmaku/Stack/Heatmap/Barra Limpa, flag `debugMode` e backup JSON/restaurar padrões.
@@ -184,7 +192,7 @@ chronochat-youtube/
 
 ## 5. Convenções de Código e Checklist de Qualidade
 
-1. **Zero `innerHTML` com conteúdo externo** — sempre `textContent` e DOM APIs nativas.
+1. **Zero `innerHTML` com conteúdo externo:** sempre `textContent` e DOM APIs nativas.
 2. **Prefixo de estado e logs:** logs somente quando `debugMode === true`, via helper dedicado.
 3. **Sem vazamentos de memória:** todo recurso criado por vídeo (listeners, observers, timers, fetchs) deve ser registrado no escopo do controlador da sessão atual e destruído no cleanup.
 4. **Responsividade e Acessibilidade:** foco visível por teclado, `aria-label` nos controles da extensão, suporte a contraste adequado nos temas claro/escuro.

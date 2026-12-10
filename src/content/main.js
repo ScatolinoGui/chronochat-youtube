@@ -1,6 +1,6 @@
 /**
- * ChronoChat for YouTube — Main SPA Orchestrator (Stage 4: Resumable & Unlimited Loading).
- * Connects comment-fetcher (IndexedDB + 429 backoff + resume) -> sync-engine -> overlay-ui + heatmap + radar.
+ * ChronoChat for YouTube: Main SPA orchestrator.
+ * Connects comment-fetcher, sync-engine, overlay-ui, heatmap, and radar.
  */
 (async () => {
   if (window.__CHRONOCHAT_MAIN_LOADED__) {
@@ -8,7 +8,22 @@
   }
   window.__CHRONOCHAT_MAIN_LOADED__ = true;
 
+  // Pause immediately before async module imports when arriving via ChronoChat focus link.
+  if (
+    window.location.hash === '#cc-focus-comment' ||
+    window.location.hash === '#cc-reply-comment'
+  ) {
+    const preVideo = document.querySelector('#movie_player video, video.html5-main-video');
+    if (preVideo && typeof preVideo.pause === 'function') {
+      preVideo.pause();
+    }
+  }
+
+  const extApi = globalThis.browser ?? globalThis.chrome;
+  const resolveExtUrl = (path) => extApi.runtime.getURL(path);
+
   const [
+    compatMod,
     defaultsMod,
     storageMod,
     i18nMod,
@@ -17,33 +32,51 @@
     syncMod,
     overlayMod,
     heatmapMod,
-    radarMod
+    radarMod,
+    screenshotMod
   ] = await Promise.all([
-    import(chrome.runtime.getURL('src/shared/defaults.js')),
-    import(chrome.runtime.getURL('src/shared/storage.js')),
-    import(chrome.runtime.getURL('src/shared/i18n.js')),
-    import(chrome.runtime.getURL('src/shared/timestamp-parser.js')),
-    import(chrome.runtime.getURL('src/content/comment-fetcher.js')),
-    import(chrome.runtime.getURL('src/content/sync-engine.js')),
-    import(chrome.runtime.getURL('src/content/overlay-ui.js')),
-    import(chrome.runtime.getURL('src/content/timeline-heatmap.js')),
-    import(chrome.runtime.getURL('src/content/radar-drawer.js'))
+    import(resolveExtUrl('src/shared/browser-compat.js')),
+    import(resolveExtUrl('src/shared/defaults.js')),
+    import(resolveExtUrl('src/shared/storage.js')),
+    import(resolveExtUrl('src/shared/i18n.js')),
+    import(resolveExtUrl('src/shared/timestamp-parser.js')),
+    import(resolveExtUrl('src/content/comment-fetcher.js')),
+    import(resolveExtUrl('src/content/sync-engine.js')),
+    import(resolveExtUrl('src/content/overlay-ui.js')),
+    import(resolveExtUrl('src/content/timeline-heatmap.js')),
+    import(resolveExtUrl('src/content/radar-drawer.js')),
+    import(resolveExtUrl('src/content/screenshot-capture.js'))
   ]);
 
+  const { addRuntimeMessageListener } = compatMod;
   const { logger } = defaultsMod;
   const { getSettings, saveSettings, onSettingsChanged } = storageMod;
   const { t } = i18nMod;
-  const { curateEntries, filterEntriesByDuration, formatTimestamp } = parserMod;
   const {
+    buildYouTubeCommentUrl,
+    curateEntries,
+    filterEntriesByDuration,
+    formatTimestamp
+  } = parserMod;
+  const {
+    ensureBridgeReady,
     fetchTimestampedComments,
     resumeTimestampedComments,
     getCachedSessionStatus,
-    clearCommentCache
+    clearCommentCache,
+    getIdbCacheStats,
+    performCommentAction,
+    refreshCommentLikeTokens,
+    updateCachedCommentLikeState
   } = fetcherMod;
+
+  // Ensure MAIN-world bridge is injected on browsers without manifest world:MAIN (e.g. Firefox <128).
+  ensureBridgeReady().catch(() => {});
   const { SyncEngine } = syncMod;
   const { OverlayUI } = overlayMod;
   const { TimelineHeatmap } = heatmapMod;
   const { RadarDrawer } = radarMod;
+  const { captureCommentScreenshot } = screenshotMod;
 
   let settings = await getSettings();
   logger.setDebugMode(settings.debugMode);
@@ -196,14 +229,18 @@
 
   let toastHostEl = null;
   let toastPillEl = null;
+  let toastTextEl = null;
+  let toastActionBtnEl = null;
+  let toastActionHandler = null;
   let toastHideTimer = null;
 
   /**
-   * Displays a brief, isolated Shadow DOM toast inside #movie_player on shortcut actions.
-   * Lives outside OverlayUI so "ChronoChat: Disabled" still appears when tearing down.
+   * Displays a brief, isolated Shadow DOM toast inside #movie_player.
+   * Supports an optional inline action button (e.g. opening a comment on YouTube).
    * @param {string} message
+   * @param {{ actionLabel?: string, onAction?: () => void, durationMs?: number }} [options]
    */
-  function showPlayerToast(message) {
+  function showPlayerToast(message, options = {}) {
     if (!message) return;
     const { playerEl } = queryPlayerElements();
     if (!playerEl) return;
@@ -229,7 +266,10 @@
           font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
         }
         .cc-toast {
-          background: rgba(12, 15, 24, 0.9);
+          display: inline-flex;
+          align-items: center;
+          gap: 10px;
+          background: rgba(12, 15, 24, 0.92);
           color: #f8fafc;
           border: 1px solid rgba(255, 255, 255, 0.18);
           border-radius: 999px;
@@ -243,29 +283,77 @@
           -webkit-backdrop-filter: blur(10px);
           opacity: 0;
           transform: translateY(-6px);
+          pointer-events: none;
           transition: opacity 160ms ease, transform 160ms ease;
         }
         .cc-toast.cc-visible {
           opacity: 1;
           transform: translateY(0);
         }
+        .cc-toast.cc-interactive.cc-visible {
+          pointer-events: auto;
+        }
+        .cc-toast-action {
+          border: 1px solid var(--cc-accent, #ff3b5c);
+          background: color-mix(in srgb, var(--cc-accent, #ff3b5c) 18%, transparent);
+          color: #ffffff;
+          border-radius: 999px;
+          padding: 2px 9px;
+          font-family: inherit;
+          font-size: 11px;
+          font-weight: 700;
+          cursor: pointer;
+        }
+        .cc-toast-action:hover {
+          background: var(--cc-accent, #ff3b5c);
+        }
       `;
 
       toastPillEl = document.createElement('div');
       toastPillEl.className = 'cc-toast';
+      toastTextEl = document.createElement('span');
+      toastActionBtnEl = document.createElement('button');
+      toastActionBtnEl.type = 'button';
+      toastActionBtnEl.className = 'cc-toast-action';
+      toastActionBtnEl.hidden = true;
+      toastActionBtnEl.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        const fn = toastActionHandler;
+        toastActionHandler = null;
+        toastPillEl?.classList.remove('cc-visible', 'cc-interactive');
+        fn?.();
+      });
+
+      toastPillEl.appendChild(toastTextEl);
+      toastPillEl.appendChild(toastActionBtnEl);
       shadow.appendChild(style);
       shadow.appendChild(toastPillEl);
       playerEl.appendChild(toastHostEl);
     }
 
     toastHostEl.style.setProperty('--cc-accent', settings.accentColor || '#ff3b5c');
-    toastPillEl.textContent = message;
+    toastTextEl.textContent = message;
+
+    const hasAction = Boolean(options?.actionLabel && typeof options?.onAction === 'function');
+    if (hasAction) {
+      toastActionBtnEl.textContent = options.actionLabel;
+      toastActionBtnEl.hidden = false;
+      toastActionHandler = options.onAction;
+      toastPillEl.classList.add('cc-interactive');
+    } else {
+      toastActionBtnEl.hidden = true;
+      toastActionHandler = null;
+      toastPillEl.classList.remove('cc-interactive');
+    }
+
     toastPillEl.classList.add('cc-visible');
 
     clearTimeout(toastHideTimer);
+    const duration = options?.durationMs || (hasAction ? 4200 : 2200);
     toastHideTimer = setTimeout(() => {
-      toastPillEl?.classList.remove('cc-visible');
-    }, 2200);
+      toastPillEl?.classList.remove('cc-visible', 'cc-interactive');
+      toastActionHandler = null;
+    }, duration);
   }
 
   function jumpToHypePeak(direction, notify = false) {
@@ -525,6 +613,364 @@
     }
   }
 
+  async function handleCaptureScreenshot(explicitEntry = null) {
+    if (!settings.enabled || settings.screenshotEnabled === false) return;
+    const { playerEl, videoEl } = queryPlayerElements();
+    const targetVideo = activeVideoEl || videoEl;
+    if (!targetVideo || !playerEl) return;
+
+    const entry = explicitEntry || overlayUI?.getCaptureTargetEntry();
+    if (!entry) {
+      showPlayerToast(t('toastScreenshotNoComment', {}, settings.language));
+      return;
+    }
+
+    await captureCommentScreenshot({
+      videoEl: targetVideo,
+      playerEl,
+      entry,
+      settings,
+      videoId: activeVideoId,
+      onToast: showPlayerToast
+    });
+  }
+
+  function findDomCommentElements(commentId) {
+    if (!commentId || String(commentId).startsWith('dom_')) return null;
+    const links = document.querySelectorAll('ytd-comment-thread-renderer a[href*="lc="]');
+    for (const anchor of links) {
+      try {
+        const parsed = new URL(anchor.getAttribute('href'), window.location.origin);
+        if (parsed.searchParams.get('lc') !== commentId) continue;
+        const commentEl = anchor.closest('ytd-comment-view-model, ytd-comment-renderer') ||
+          anchor.closest('ytd-comment-thread-renderer');
+        const threadEl = anchor.closest('ytd-comment-thread-renderer');
+        if (commentEl) return { threadEl, commentEl };
+      } catch {
+        // Ignore invalid href.
+      }
+    }
+    return null;
+  }
+
+  function highlightDomComment(el, durationMs = 2400) {
+    if (!el) return;
+    const prevOutline = el.style.outline;
+    const prevOffset = el.style.outlineOffset;
+    const prevRadius = el.style.borderRadius;
+    el.style.outline = `2px solid ${settings.accentColor || '#ff3b5c'}`;
+    el.style.outlineOffset = '6px';
+    el.style.borderRadius = '8px';
+    setTimeout(() => {
+      el.style.outline = prevOutline;
+      el.style.outlineOffset = prevOffset;
+      el.style.borderRadius = prevRadius;
+    }, durationMs);
+  }
+
+  let focusHashAbort = null;
+
+  function clearFocusHash() {
+    if (
+      window.location.hash === '#cc-focus-comment' ||
+      window.location.hash === '#cc-reply-comment'
+    ) {
+      window.history.replaceState(null, '', `${window.location.pathname}${window.location.search}`);
+    }
+  }
+
+  function handlePendingCommentFocusHash() {
+    const hash = window.location.hash;
+    const isFocus = hash === '#cc-focus-comment' || hash === '#cc-reply-comment';
+    if (!isFocus) return;
+
+    const wantsReply = hash === '#cc-reply-comment';
+    const lcId = new URLSearchParams(window.location.search).get('lc');
+
+    focusHashAbort?.abort();
+    const controller = new AbortController();
+    focusHashAbort = controller;
+    const signal = controller.signal;
+
+    let userInteracted = false;
+    const guardUntil = Date.now() + 3000;
+    let boundVideoEl = null;
+
+    const pauseIfAutoplay = () => {
+      if (signal.aborted || userInteracted || Date.now() > guardUntil) return;
+      if (boundVideoEl && !boundVideoEl.paused) {
+        boundVideoEl.pause();
+      }
+    };
+
+    const markUserInteraction = (ev) => {
+      if (ev.type === 'keydown') {
+        const key = ev.key.toLowerCase();
+        if (key !== ' ' && key !== 'k') return;
+      }
+      userInteracted = true;
+    };
+
+    window.addEventListener('pointerdown', (ev) => {
+      const player = document.querySelector('#movie_player');
+      if (player && ev.target instanceof Node && player.contains(ev.target)) {
+        markUserInteraction(ev);
+      }
+    }, { capture: true, signal });
+    window.addEventListener('keydown', markUserInteraction, { capture: true, signal });
+
+    const bindVideoGuard = () => {
+      const video = document.querySelector('#movie_player video, video.html5-main-video');
+      if (!video || video === boundVideoEl) return;
+      boundVideoEl = video;
+      pauseIfAutoplay();
+      video.addEventListener('play', pauseIfAutoplay, { signal });
+      video.addEventListener('playing', pauseIfAutoplay, { signal });
+    };
+    bindVideoGuard();
+
+    let scrolled = false;
+    const tryScrollAndFocus = () => {
+      if (scrolled || signal.aborted) return true;
+      const target =
+        findDomCommentElements(lcId)?.commentEl ||
+        document.querySelector('ytd-comments#comments ytd-comment-thread-renderer');
+      if (!target || !target.isConnected) return false;
+      if (target.getBoundingClientRect().height <= 0) return false;
+
+      scrolled = true;
+      setTimeout(() => {
+        if (signal.aborted) return;
+        target.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        highlightDomComment(target, 2000);
+        if (wantsReply) {
+          const replyBtn = target.querySelector(
+            '#reply-button-end button, #reply-button-end tp-yt-paper-button, ytd-button-renderer#reply-button-end button'
+          );
+          if (replyBtn) {
+            replyBtn.click();
+            setTimeout(() => {
+              const box = target.querySelector('ytd-commentbox #contenteditable-root') ||
+                target.closest('ytd-comment-thread-renderer')?.querySelector('ytd-commentbox #contenteditable-root');
+              box?.focus();
+            }, 160);
+          }
+        }
+        clearFocusHash();
+      }, 140);
+      return true;
+    };
+
+    const observer = new MutationObserver(() => {
+      bindVideoGuard();
+      if (tryScrollAndFocus()) {
+        observer.disconnect();
+      }
+    });
+    if (!tryScrollAndFocus()) {
+      observer.observe(document.documentElement, { childList: true, subtree: true });
+    }
+
+    const safetyTimeout = setTimeout(() => {
+      observer.disconnect();
+      clearFocusHash();
+      controller.abort();
+    }, 10000);
+
+    signal.addEventListener('abort', () => {
+      observer.disconnect();
+      clearTimeout(safetyTimeout);
+    }, { once: true });
+  }
+
+  function isDemoEntry(entry) {
+    return Boolean(entry?.isDemo) || String(entry?.commentId || entry?.id || '').startsWith('demo_');
+  }
+
+  function handleOpenComment(entry, { reply = false } = {}) {
+    if (!entry) return;
+    if (isDemoEntry(entry)) {
+      showPlayerToast(t('toastDemoActionBlocked', {}, settings.language));
+      return;
+    }
+    const proceed = () => {
+      const found = findDomCommentElements(entry.commentId);
+      if (found?.commentEl) {
+        found.commentEl.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        highlightDomComment(found.commentEl);
+        if (reply) {
+          const replyBtn = found.commentEl.querySelector(
+            '#reply-button-end button, #reply-button-end tp-yt-paper-button, ytd-button-renderer#reply-button-end button'
+          );
+          if (replyBtn) {
+            replyBtn.click();
+            setTimeout(() => {
+              const box = found.commentEl.querySelector('ytd-commentbox #contenteditable-root') ||
+                found.threadEl?.querySelector('ytd-commentbox #contenteditable-root');
+              box?.focus();
+            }, 140);
+          }
+        }
+        showPlayerToast(t('toastCommentScrolled', {}, settings.language));
+        return;
+      }
+
+      const url = buildYouTubeCommentUrl(activeVideoId, entry.commentId, {
+        autoFocus: true,
+        reply
+      });
+      if (url) {
+        window.open(url, '_blank', 'noopener,noreferrer');
+        showPlayerToast(t('toastCommentOpenedNewTab', {}, settings.language));
+      }
+    };
+
+    if (document.fullscreenElement) {
+      document.exitFullscreen().then(proceed).catch(proceed);
+    } else {
+      proceed();
+    }
+  }
+
+  const pendingCommentLikes = new Set();
+
+  function applyLikeStateToEntries(commentId, isLiked, likes, likesFormatted) {
+    for (const item of sessionState.entries) {
+      if (item.commentId === commentId) {
+        item.isLiked = isLiked;
+        item.likes = likes;
+        item.likesFormatted = likesFormatted;
+      }
+    }
+    if (activeVideoId) {
+      updateCachedCommentLikeState(activeVideoId, commentId, { isLiked, likes, likesFormatted });
+    }
+    const statePayload = { isLiked, likes, likesFormatted };
+    overlayUI?.syncCommentLikeState(commentId, statePayload);
+    radarDrawer?.syncCommentLikeState(commentId, statePayload);
+  }
+
+  function tryDomLikeFallback(commentId, wantLiked) {
+    const found = findDomCommentElements(commentId);
+    const btn = found?.commentEl?.querySelector(
+      '#like-button button, ytd-toggle-button-renderer#like-button button'
+    );
+    if (!btn) return false;
+    const currentlyPressed = btn.getAttribute('aria-pressed') === 'true';
+    if (currentlyPressed === wantLiked) return true;
+    btn.click();
+    return true;
+  }
+
+  function syncTokensToEntries(commentId, freshTokens) {
+    if (!commentId || !freshTokens) return;
+    for (const item of sessionState.entries) {
+      if (item.commentId === commentId) {
+        item.likeAction = freshTokens.likeAction || item.likeAction;
+        item.unlikeAction = freshTokens.unlikeAction || item.unlikeAction;
+      }
+    }
+  }
+
+  async function handleToggleLike(entry) {
+    if (isDemoEntry(entry)) {
+      showPlayerToast(t('toastDemoActionBlocked', {}, settings.language));
+      return;
+    }
+    const commentId = entry?.commentId || entry?.id;
+    if (!commentId || pendingCommentLikes.has(commentId)) return;
+
+    const prevLiked = Boolean(entry.isLiked);
+    const prevLikes = Number(entry.likes) || 0;
+    const prevFormatted = entry.likesFormatted || String(prevLikes);
+
+    const nextLiked = !prevLiked;
+    const nextLikes = Math.max(0, prevLikes + (nextLiked ? 1 : -1));
+    const nextFormatted = nextLikes < 1000 ? String(nextLikes) : prevFormatted;
+
+    pendingCommentLikes.add(commentId);
+    applyLikeStateToEntries(commentId, nextLiked, nextLikes, nextFormatted);
+
+    try {
+      let actionToken = nextLiked ? entry.likeAction : entry.unlikeAction;
+      if (!actionToken) {
+        logger.debug('like', `NO_LIKE_TOKEN for commentId=${commentId}; checking DOM / authenticated /next refresh.`);
+        if (tryDomLikeFallback(commentId, nextLiked)) {
+          return;
+        }
+        const refreshed = await refreshCommentLikeTokens(
+          activeVideoId,
+          commentId,
+          settings.sortOrder,
+          { signal: sessionController?.signal }
+        );
+        if (refreshed) {
+          syncTokensToEntries(commentId, refreshed);
+          actionToken = nextLiked ? refreshed.likeAction : refreshed.unlikeAction;
+        }
+      }
+
+      let res = actionToken
+        ? await performCommentAction(actionToken, { signal: sessionController?.signal })
+        : { ok: false, errorCode: 'ACTION_UNAVAILABLE', reason: 'NO_LIKE_TOKEN' };
+
+      if (!res?.ok && res?.errorCode === 'ACTION_UNAVAILABLE' && res?.reason !== 'NO_LIKE_TOKEN') {
+        logger.debug('like', `Action failed (${res.reason}); attempting authenticated /next token refresh.`);
+        const refreshed = await refreshCommentLikeTokens(
+          activeVideoId,
+          commentId,
+          settings.sortOrder,
+          { signal: sessionController?.signal }
+        );
+        const freshToken = refreshed ? (nextLiked ? refreshed.likeAction : refreshed.unlikeAction) : null;
+        if (freshToken && freshToken !== actionToken) {
+          syncTokensToEntries(commentId, refreshed);
+          res = await performCommentAction(freshToken, { signal: sessionController?.signal });
+        }
+      }
+
+      if (res?.ok) {
+        return;
+      }
+
+      if (res?.errorCode !== 'AUTH_REQUIRED' && tryDomLikeFallback(commentId, nextLiked)) {
+        return;
+      }
+
+      logger.debug(
+        'like',
+        `Like toggle aborted: commentId=${commentId}, errorCode=${res?.errorCode || 'UNKNOWN'}, reason=${res?.reason || 'NONE'}, status=${res?.status ?? 'N/A'}`
+      );
+
+      applyLikeStateToEntries(commentId, prevLiked, prevLikes, prevFormatted);
+      const msgKey = res?.errorCode === 'AUTH_REQUIRED' ? 'toastLikeAuthRequired' : 'toastLikeUnavailable';
+      const commentUrl = buildYouTubeCommentUrl(activeVideoId, commentId, {
+        autoFocus: true,
+        reply: false
+      });
+      showPlayerToast(
+        t(msgKey, {}, settings.language),
+        commentUrl
+          ? {
+              actionLabel: t('openOnYoutubeBtn', {}, settings.language),
+              onAction: () => handleOpenComment(entry, { reply: false })
+            }
+          : {}
+      );
+    } catch (err) {
+      if (err?.name !== 'AbortError') {
+        logger.debug('like', `INNERTUBE_ERROR during like toggle for commentId=${commentId}:`, err?.message || err);
+        applyLikeStateToEntries(commentId, prevLiked, prevLikes, prevFormatted);
+        showPlayerToast(t('toastLikeUnavailable', {}, settings.language), {
+          actionLabel: t('openOnYoutubeBtn', {}, settings.language),
+          onAction: () => handleOpenComment(entry, { reply: false })
+        });
+      }
+    } finally {
+      pendingCommentLikes.delete(commentId);
+    }
+  }
+
   async function startVideoSession(videoId, { forceReload = false } = {}) {
     teardownSession();
 
@@ -565,6 +1011,18 @@
         saveSettings(partial).catch((err) => {
           logger.warn('storage', 'Failed to persist overlay position:', err);
         });
+      },
+      onCaptureScreenshot: (entry) => {
+        handleCaptureScreenshot(entry);
+      },
+      onToggleLike: (entry) => {
+        handleToggleLike(entry);
+      },
+      onOpenComment: (entry, opts) => {
+        handleOpenComment(entry, opts);
+      },
+      onDemoAction: () => {
+        showPlayerToast(t('toastDemoActionBlocked', {}, settings.language));
       }
     });
 
@@ -585,7 +1043,29 @@
       playerEl,
       videoEl,
       settings,
-      onJumpNextHype: () => jumpToHypePeak('next')
+      videoId,
+      onJumpNextHype: () => jumpToHypePeak('next'),
+      onCaptureScreenshot: (entry) => {
+        handleCaptureScreenshot(entry);
+      },
+      onOpenPeakSummary: (cut) => {
+        timelineHeatmap?.openPeakSummaryAtTimestamp(cut.timestampSec, cut.topComments || []);
+      },
+      onSaveSettings: (partial) => {
+        saveSettings(partial).catch((err) => {
+          logger.warn('storage', 'Failed to persist editor settings:', err);
+        });
+      },
+      onToast: showPlayerToast,
+      onToggleLike: (entry) => {
+        handleToggleLike(entry);
+      },
+      onOpenComment: (entry, opts) => {
+        handleOpenComment(entry, opts);
+      },
+      onDemoAction: () => {
+        showPlayerToast(t('toastDemoActionBlocked', {}, settings.language));
+      }
     });
 
     const onDurationAvailable = () => {
@@ -608,6 +1088,27 @@
     videoEl.addEventListener('loadedmetadata', onDurationAvailable, { signal: sessionSignal });
     videoEl.addEventListener('durationchange', onDurationAvailable, { signal: sessionSignal });
 
+    let lastRadarSyncTickAt = 0;
+    videoEl.addEventListener(
+      'timeupdate',
+      () => {
+        if (!radarDrawer) return;
+        const now = performance.now();
+        if (now - lastRadarSyncTickAt < 300) return;
+        lastRadarSyncTickAt = now;
+        radarDrawer.updatePlaybackTime(videoEl.currentTime, { isSeek: false });
+      },
+      { signal: sessionSignal }
+    );
+    videoEl.addEventListener(
+      'seeked',
+      () => {
+        lastRadarSyncTickAt = performance.now();
+        radarDrawer?.updatePlaybackTime(videoEl.currentTime, { isSeek: true });
+      },
+      { signal: sessionSignal }
+    );
+
     logger.info('session', `Starting session for videoId=${videoId} (limit=${settings.maxCommentsToFetch || 'unlimited'}, sort=${settings.sortOrder}, replies=${settings.includeReplies})`);
 
     await runCommentTask(
@@ -628,6 +1129,7 @@
   }
 
   function syncWithLocation(force = false) {
+    handlePendingCommentFocusHash();
     const nextVideoId = getCurrentWatchVideoId();
     if (!force && nextVideoId === activeVideoId && sessionController) {
       return;
@@ -742,6 +1244,12 @@
     if (matchesShortcut(ev, sc.prevHype)) {
       ev.preventDefault();
       jumpToHypePeak('prev', true);
+      return;
+    }
+
+    if (settings.screenshotEnabled !== false && matchesShortcut(ev, sc.captureScreenshot)) {
+      ev.preventDefault();
+      handleCaptureScreenshot(null);
     }
   });
 
@@ -781,7 +1289,7 @@
     radarDrawer?.updateSettings(settings);
   });
 
-  chrome.runtime.onMessage.addListener((message, _sender, sendResponse) => {
+  addRuntimeMessageListener((message, _sender, sendResponse) => {
     if (!message || !message.type) return false;
 
     if (message.type === 'CHRONOCHAT_GET_STATUS') {
@@ -884,6 +1392,20 @@
       jumpToHypePeak(message.direction === 'prev' ? 'prev' : 'next');
       sendResponse({ ok: Boolean(activeVideoEl) });
       return false;
+    }
+
+    if (message.type === 'CHRONOCHAT_GET_CACHE_STATS') {
+      getIdbCacheStats()
+        .then((stats) => sendResponse({ ok: true, count: stats.count }))
+        .catch(() => sendResponse({ ok: false, count: 0 }));
+      return true;
+    }
+
+    if (message.type === 'CHRONOCHAT_CLEAR_ALL_CACHE') {
+      clearCommentCache(null)
+        .then(() => sendResponse({ ok: true }))
+        .catch(() => sendResponse({ ok: false }));
+      return true;
     }
 
     return false;

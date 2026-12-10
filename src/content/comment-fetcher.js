@@ -8,6 +8,7 @@
  * - Persists collected comments + continuationToken in IndexedDB (24h TTL, bounded LRU cleanup) + in-memory LRU.
  */
 
+import { getExtensionUrl } from '../shared/browser-compat.js';
 import { BRIDGE_CHANNEL, LIMITS, logger } from '../shared/defaults.js';
 import {
   extractTimestampsFromText,
@@ -25,6 +26,7 @@ const IDB_SAVE_INTERVAL_PAGES = 5;
 const IDB_NAME = 'chronochat_comment_cache';
 const IDB_VERSION = 1;
 const IDB_STORE = 'videos';
+const IDB_CACHE_SCHEMA_VERSION = 2;
 
 /**
  * In-memory LRU cache keyed by `${videoId}:${sortOrder}`.
@@ -104,10 +106,6 @@ export function parseCompactCount(raw) {
   return Math.max(0, Math.round(base * multiplier));
 }
 
-// ============================================================================
-// IndexedDB Persistent Cache (24h TTL + LRU eviction)
-// ============================================================================
-
 function openCacheDb() {
   if (typeof indexedDB === 'undefined') {
     return Promise.resolve(null);
@@ -149,20 +147,28 @@ async function readIdbCache(cacheKey) {
       const store = tx.objectStore(IDB_STORE);
       const req = store.get(cacheKey);
       req.onsuccess = () => {
-        const record = req.result;
-        if (!record) {
+        try {
+          const record = req.result;
+          if (!record) {
+            resolve(null);
+            return;
+          }
+          const age = Date.now() - (record.updatedAt || 0);
+          if (
+            age > LIMITS.IDB_TTL_MS ||
+            (record.schemaVersion || 1) < IDB_CACHE_SCHEMA_VERSION
+          ) {
+            store.delete(cacheKey);
+            resolve(null);
+            return;
+          }
+          resolve(record);
+        } catch {
           resolve(null);
-          return;
         }
-        const age = Date.now() - (record.updatedAt || 0);
-        if (age > LIMITS.IDB_TTL_MS) {
-          store.delete(cacheKey);
-          resolve(null);
-          return;
-        }
-        resolve(record);
       };
       req.onerror = () => resolve(null);
+      tx.onabort = () => resolve(null);
     } catch {
       resolve(null);
     }
@@ -185,22 +191,31 @@ async function writeIdbCache(record) {
       // Enforce max stored video count by evicting oldest entries.
       const countReq = store.count();
       countReq.onsuccess = () => {
-        const excess = (countReq.result || 0) - LIMITS.IDB_MAX_VIDEOS;
-        if (excess <= 0) return;
-        const idx = store.index('updatedAt');
-        let removed = 0;
-        idx.openCursor().onsuccess = (ev) => {
-          const cursor = ev.target.result;
-          if (cursor && removed < excess) {
-            cursor.delete();
-            removed += 1;
-            cursor.continue();
-          }
-        };
+        try {
+          const excess = (countReq.result || 0) - LIMITS.IDB_MAX_VIDEOS;
+          if (excess <= 0) return;
+          const idx = store.index('updatedAt');
+          let removed = 0;
+          idx.openCursor().onsuccess = (ev) => {
+            try {
+              const cursor = ev.target.result;
+              if (cursor && removed < excess) {
+                cursor.delete();
+                removed += 1;
+                cursor.continue();
+              }
+            } catch {
+              // Ignore cleanup cursor errors.
+            }
+          };
+        } catch {
+          // Ignore cleanup count errors.
+        }
       };
 
       tx.oncomplete = () => resolve();
       tx.onerror = () => resolve();
+      tx.onabort = () => resolve();
     } catch {
       resolve();
     }
@@ -236,11 +251,7 @@ async function clearIdbCache(videoId) {
   });
 }
 
-// ============================================================================
-// MAIN-world Bridge RPC & Retry/Backoff
-// ============================================================================
-
-function callPageBridge(action, payload = {}, signal) {
+function callPageBridge(action, payload = {}, signal, timeoutMs = BRIDGE_TIMEOUT_MS) {
   if (signal?.aborted) {
     return Promise.reject(new DOMException('Aborted', 'AbortError'));
   }
@@ -316,7 +327,7 @@ function callPageBridge(action, payload = {}, signal) {
       const err = new Error(`Bridge timeout for action ${action}`);
       err.name = 'TimeoutError';
       reject(err);
-    }, BRIDGE_TIMEOUT_MS);
+    }, timeoutMs);
 
     window.postMessage(
       {
@@ -331,9 +342,9 @@ function callPageBridge(action, payload = {}, signal) {
   });
 }
 
-async function ensureBridgeReady(signal) {
+export async function ensureBridgeReady(signal) {
   try {
-    await callPageBridge('PING', {}, signal);
+    await callPageBridge('PING', {}, signal, 250);
     return;
   } catch (err) {
     if (err?.name === 'AbortError') throw err;
@@ -345,7 +356,7 @@ async function ensureBridgeReady(signal) {
       return;
     }
     const script = document.createElement('script');
-    script.src = chrome.runtime.getURL('src/content/page-bridge.js');
+    script.src = getExtensionUrl('src/content/page-bridge.js');
     script.async = false;
     script.onload = () => {
       script.remove();
@@ -401,10 +412,6 @@ async function callInnerTubeNextWithRetry(payload, signal, onRetry) {
     }
   }
 }
-
-// ============================================================================
-// InnerTube Parsing
-// ============================================================================
 
 function readYouTubeText(textObj) {
   if (!textObj) return '';
@@ -486,6 +493,137 @@ function extractCommentInitFromNextJson(data) {
   return result;
 }
 
+/**
+ * Walks a YouTube command/endpoint subtree (bounded depth) to find performCommentActionEndpoint.action.
+ * @param {any} node
+ * @param {number} [depth]
+ * @returns {string | null}
+ */
+export function findPerformActionToken(node, depth = 0) {
+  if (!node || typeof node !== 'object' || depth > 8) return null;
+  if (typeof node.performCommentActionEndpoint?.action === 'string') {
+    return node.performCommentActionEndpoint.action;
+  }
+  if (Array.isArray(node)) {
+    for (const item of node) {
+      const found = findPerformActionToken(item, depth + 1);
+      if (found) return found;
+    }
+    return null;
+  }
+  const priorityKeys = [
+    'innertubeCommand',
+    'onTap',
+    'commandExecutorCommand',
+    'serialCommand',
+    'parallelCommand',
+    'commands',
+    'buttonViewModel',
+    'serviceEndpoint',
+    'command'
+  ];
+  for (const key of priorityKeys) {
+    if (node[key] !== undefined) {
+      const found = findPerformActionToken(node[key], depth + 1);
+      if (found) return found;
+    }
+  }
+  for (const [key, val] of Object.entries(node)) {
+    if (priorityKeys.includes(key) || key === 'performCommentActionEndpoint') continue;
+    if (val && typeof val === 'object') {
+      const found = findPerformActionToken(val, depth + 1);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+function findToggleLikeViewModel(node, depth = 0) {
+  if (!node || typeof node !== 'object' || depth > 7) return null;
+  if (node.toggleButtonViewModel && (node.toggleButtonViewModel.defaultButtonViewModel || node.toggleButtonViewModel.toggledButtonViewModel)) {
+    return node.toggleButtonViewModel;
+  }
+  if (node.defaultButtonViewModel || node.toggledButtonViewModel) {
+    return node;
+  }
+  const keys = ['likeButton', 'likeButtonViewModel', 'engagementToolbarViewModel', 'toggleButtonViewModel'];
+  for (const key of keys) {
+    if (node[key] && typeof node[key] === 'object') {
+      const found = findToggleLikeViewModel(node[key], depth + 1);
+      if (found) return found;
+    }
+  }
+  return null;
+}
+
+/**
+ * Extracts initial liked state and like/unlike action tokens from classic or modern YouTube comment payloads.
+ */
+export function extractCommentLikeData({
+  cr = null,
+  vm = null,
+  cep = null,
+  toolbarState = null,
+  commentSurface = null,
+  toolbarSurface = null
+} = {}) {
+  if (cr) {
+    const likeToggle = cr.actionButtons?.commentActionButtonsRenderer?.likeButton?.toggleButtonRenderer;
+    return {
+      isLiked: Boolean(likeToggle?.isToggled),
+      likeAction: findPerformActionToken(likeToggle?.defaultServiceEndpoint) || null,
+      unlikeAction: findPerformActionToken(likeToggle?.toggledServiceEndpoint) || null
+    };
+  }
+
+  const isLiked = toolbarState?.likeState === 'TOOLBAR_LIKE_STATE_LIKED';
+  let likeAction = null;
+  let unlikeAction = null;
+
+  const containers = [
+    toolbarSurface,
+    commentSurface,
+    cep?.toolbar,
+    cep,
+    vm?.engagementToolbar,
+    vm
+  ];
+  for (const box of containers) {
+    if (!box || typeof box !== 'object') continue;
+    if (!likeAction && box.likeCommand) {
+      likeAction = findPerformActionToken(box.likeCommand);
+    }
+    if (!likeAction && box.prepareLikeCommand) {
+      likeAction = findPerformActionToken(box.prepareLikeCommand);
+    }
+    if (!unlikeAction && box.unlikeCommand) {
+      unlikeAction = findPerformActionToken(box.unlikeCommand);
+    }
+    if (!unlikeAction && box.prepareUnlikeCommand) {
+      unlikeAction = findPerformActionToken(box.prepareUnlikeCommand);
+    }
+    if (!likeAction && typeof box.likeAction === 'string') {
+      likeAction = box.likeAction;
+    }
+    if (!unlikeAction && typeof box.unlikeAction === 'string') {
+      unlikeAction = box.unlikeAction;
+    }
+    if (!likeAction || !unlikeAction) {
+      const toggleVm = findToggleLikeViewModel(box);
+      if (toggleVm) {
+        if (!likeAction) likeAction = findPerformActionToken(toggleVm.defaultButtonViewModel);
+        if (!unlikeAction) unlikeAction = findPerformActionToken(toggleVm.toggledButtonViewModel);
+      }
+    }
+  }
+
+  return {
+    isLiked,
+    likeAction: likeAction || null,
+    unlikeAction: unlikeAction || null
+  };
+}
+
 function parseClassicCommentRenderer(cr, { threadPinned = false, isReply = false, parentCommentId = null } = {}) {
   if (!cr || typeof cr !== 'object') return null;
 
@@ -513,6 +651,7 @@ function parseClassicCommentRenderer(cr, { threadPinned = false, isReply = false
     cr.actionButtons?.commentActionButtonsRenderer?.creatorHeart?.creatorHeartRenderer?.isHearted
   );
   const replyCount = parseCompactCount(cr.replyCount ?? 0);
+  const likeData = extractCommentLikeData({ cr });
 
   return {
     id,
@@ -522,6 +661,9 @@ function parseClassicCommentRenderer(cr, { threadPinned = false, isReply = false
     text,
     likes,
     likesFormatted,
+    isLiked: likeData.isLiked,
+    likeAction: likeData.likeAction,
+    unlikeAction: likeData.unlikeAction,
     isPinned,
     isCreatorHearted,
     replyCount,
@@ -535,6 +677,7 @@ function parseModernCommentViewModel(
   commentEntitiesByKey,
   commentEntitiesById,
   toolbarStateByKey,
+  surfaceByKey,
   { threadPinned = false, isReply = false, parentCommentId = null } = {}
 ) {
   if (!vm || typeof vm !== 'object') return null;
@@ -557,6 +700,8 @@ function parseModernCommentViewModel(
 
   const toolbar = cep.toolbar || {};
   const toolbarState = vm.toolbarStateKey ? toolbarStateByKey.get(vm.toolbarStateKey) : null;
+  const commentSurface = vm.commentSurfaceKey ? surfaceByKey.get(vm.commentSurfaceKey) : null;
+  const toolbarSurface = vm.toolbarSurfaceKey ? surfaceByKey.get(vm.toolbarSurfaceKey) : null;
 
   const likesRaw = toolbar.likeCountNotliked || toolbar.likeCountLiked || '0';
   const likesFormatted = sanitizePlainText(likesRaw) || '0';
@@ -570,6 +715,13 @@ function parseModernCommentViewModel(
     toolbarState?.heartState === 'TOOLBAR_HEART_STATE_HEARTED' ||
       cep.properties?.creatorHeart?.isHearted
   );
+  const likeData = extractCommentLikeData({
+    vm,
+    cep,
+    toolbarState,
+    commentSurface,
+    toolbarSurface
+  });
 
   return {
     id,
@@ -579,6 +731,9 @@ function parseModernCommentViewModel(
     text,
     likes,
     likesFormatted,
+    isLiked: likeData.isLiked,
+    likeAction: likeData.likeAction,
+    unlikeAction: likeData.unlikeAction,
     isPinned,
     isCreatorHearted,
     replyCount,
@@ -607,7 +762,7 @@ function extractContinuationToken(item) {
  * @param {any} json
  * @param {{ isReplyBatch?: boolean, parentCommentId?: string | null }} [opts]
  */
-function parseContinuationResponse(json, { isReplyBatch = false, parentCommentId = null } = {}) {
+export function parseContinuationResponse(json, { isReplyBatch = false, parentCommentId = null } = {}) {
   const comments = [];
   const replyTokens = [];
   let nextToken = null;
@@ -616,6 +771,7 @@ function parseContinuationResponse(json, { isReplyBatch = false, parentCommentId
   const commentEntitiesByKey = new Map();
   const commentEntitiesById = new Map();
   const toolbarStateByKey = new Map();
+  const surfaceByKey = new Map();
 
   const mutations = json?.frameworkUpdates?.entityBatchUpdate?.mutations;
   if (Array.isArray(mutations)) {
@@ -634,6 +790,14 @@ function parseContinuationResponse(json, { isReplyBatch = false, parentCommentId
         const statePayload = payload.engagementToolbarStateEntityPayload;
         const key = statePayload.key || entityKey;
         if (key) toolbarStateByKey.set(key, statePayload);
+      } else if (payload.commentSurfaceEntityPayload) {
+        const surf = payload.commentSurfaceEntityPayload;
+        const key = surf.key || entityKey;
+        if (key) surfaceByKey.set(key, surf);
+      } else if (payload.engagementToolbarSurfaceEntityPayload) {
+        const surf = payload.engagementToolbarSurfaceEntityPayload;
+        const key = surf.key || entityKey;
+        if (key) surfaceByKey.set(key, surf);
       }
     }
   }
@@ -671,6 +835,7 @@ function parseContinuationResponse(json, { isReplyBatch = false, parentCommentId
         commentEntitiesByKey,
         commentEntitiesById,
         toolbarStateByKey,
+        surfaceByKey,
         { isReply: isReplyBatch, parentCommentId }
       );
       if (parsed) comments.push(parsed);
@@ -700,6 +865,7 @@ function parseContinuationResponse(json, { isReplyBatch = false, parentCommentId
         commentEntitiesByKey,
         commentEntitiesById,
         toolbarStateByKey,
+        surfaceByKey,
         { threadPinned }
       );
     }
@@ -745,6 +911,9 @@ function buildTimestampEntries(comments, videoDuration) {
         timestampFormatted: ts.timestampFormatted,
         likes: comment.likes,
         likesFormatted: comment.likesFormatted,
+        isLiked: Boolean(comment.isLiked),
+        likeAction: comment.likeAction || null,
+        unlikeAction: comment.unlikeAction || null,
         isPinned: comment.isPinned,
         isCreatorHearted: comment.isCreatorHearted,
         replyCount: comment.replyCount,
@@ -798,10 +967,6 @@ function scrapeRenderedDomComments(videoDuration) {
   };
 }
 
-// ============================================================================
-// Memory Cache & Session Persistence Helpers
-// ============================================================================
-
 function setMemoryCacheEntry(key, value) {
   if (videoCache.has(key)) {
     videoCache.delete(key);
@@ -834,6 +999,7 @@ async function loadCachedSession(cacheKey) {
 
 async function persistSession(record) {
   const compact = {
+    schemaVersion: IDB_CACHE_SCHEMA_VERSION,
     cacheKey: record.cacheKey,
     videoId: record.videoId,
     sortOrder: record.sortOrder,
@@ -870,6 +1036,50 @@ export async function clearCommentCache(videoId) {
 }
 
 /**
+ * Counts active cached videos in IndexedDB (expired entries ignored).
+ * @returns {Promise<{ count: number }>}
+ */
+export async function getIdbCacheStats() {
+  const db = await openCacheDb();
+  if (!db) return { count: 0 };
+
+  return new Promise((resolve) => {
+    try {
+      const tx = db.transaction(IDB_STORE, 'readonly');
+      const store = tx.objectStore(IDB_STORE);
+      const videoIds = new Set();
+      const now = Date.now();
+      const req = store.openCursor();
+
+      req.onsuccess = (ev) => {
+        try {
+          const cursor = ev.target.result;
+          if (!cursor) return;
+          const val = cursor.value;
+          if (
+            val &&
+            (val.schemaVersion || 1) >= IDB_CACHE_SCHEMA_VERSION &&
+            now - (val.updatedAt || 0) <= LIMITS.IDB_TTL_MS &&
+            val.videoId
+          ) {
+            videoIds.add(val.videoId);
+          }
+          cursor.continue();
+        } catch {
+          resolve({ count: 0 });
+        }
+      };
+      req.onerror = () => resolve({ count: 0 });
+      tx.oncomplete = () => resolve({ count: videoIds.size });
+      tx.onerror = () => resolve({ count: 0 });
+      tx.onabort = () => resolve({ count: 0 });
+    } catch {
+      resolve({ count: 0 });
+    }
+  });
+}
+
+/**
  * Normalizes maxCommentsToFetch: 0 => Infinity (Unlimited).
  * @param {number} limit
  * @returns {number}
@@ -880,10 +1090,6 @@ function normalizeTargetLimit(limit) {
   if (!Number.isFinite(num) || num < 0) return 400;
   return Math.max(100, Math.floor(num));
 }
-
-// ============================================================================
-// Core Pagination & Reply Expansion Engine
-// ============================================================================
 
 /**
  * Drains replyQueue with bounded low concurrency (REPLY_CONCURRENCY = 2).
@@ -1494,4 +1700,101 @@ export async function getCachedSessionStatus(videoId, sortOrder = 'top', include
     youtubeTotalCount: cached.youtubeTotalCount ?? null,
     youtubeTotalText: cached.youtubeTotalText ?? null
   };
+}
+
+/**
+ * Executes a first-party comment action (like/unlike) via the MAIN-world bridge using SAPISIDHASH.
+ * @param {string} actionToken
+ * @param {{ signal?: AbortSignal }} [opts]
+ * @returns {Promise<{ ok: boolean, errorCode?: string, status?: number }>}
+ */
+export async function performCommentAction(actionToken, { signal } = {}) {
+  if (!actionToken) {
+    return { ok: false, errorCode: 'ACTION_UNAVAILABLE' };
+  }
+  await ensureBridgeReady(signal);
+  return await callPageBridge('PERFORM_COMMENT_ACTION', { action: actionToken }, signal);
+}
+
+/**
+ * Refreshes like/unlike tokens for a comment via bounded authenticated /youtubei/v1/next pages.
+ * @param {string} videoId
+ * @param {string} commentId
+ * @param {string} [sortOrder]
+ * @param {{ signal?: AbortSignal }} [opts]
+ * @returns {Promise<{ isLiked: boolean, likeAction: string | null, unlikeAction: string | null } | null>}
+ */
+export async function refreshCommentLikeTokens(videoId, commentId, sortOrder = 'top', { signal } = {}) {
+  if (!videoId || !commentId || String(commentId).startsWith('dom_')) return null;
+
+  await ensureBridgeReady(signal);
+  const pageCtx = await callPageBridge('GET_PAGE_CONTEXT', { videoId }, signal);
+  const ytcfg = pageCtx?.ytcfg;
+  if (!ytcfg) return null;
+
+  let token =
+    pageCtx?.commentInit?.sortTokens?.[sortOrder] ||
+    (sortOrder === 'top' ? pageCtx?.commentInit?.defaultToken : null);
+
+  if (!token) {
+    const nextMeta = await callInnerTubeNextWithRetry(
+      {
+        videoId,
+        apiKey: ytcfg.apiKey,
+        context: ytcfg.context,
+        clientName: ytcfg.clientName,
+        clientVersion: ytcfg.clientVersion,
+        visitorData: ytcfg.visitorData
+      },
+      signal
+    );
+    const parsedInit = extractCommentInitFromNextJson(nextMeta);
+    token = parsedInit.sortTokens?.[sortOrder] || parsedInit.defaultToken;
+  }
+
+  for (let page = 0; page < 4 && token && !signal?.aborted; page += 1) {
+    const pageJson = await callInnerTubeNextWithRetry(
+      {
+        continuation: token,
+        apiKey: ytcfg.apiKey,
+        context: ytcfg.context,
+        clientName: ytcfg.clientName,
+        clientVersion: ytcfg.clientVersion,
+        visitorData: ytcfg.visitorData
+      },
+      signal
+    );
+    const parsed = parseContinuationResponse(pageJson);
+    const match = parsed.comments.find((c) => c.id === commentId);
+    if (match && (match.likeAction || match.unlikeAction)) {
+      return {
+        isLiked: Boolean(match.isLiked),
+        likeAction: match.likeAction || null,
+        unlikeAction: match.unlikeAction || null
+      };
+    }
+    token = parsed.nextToken;
+  }
+
+  return null;
+}
+
+/**
+ * Keeps in-memory cached raw comments synced after an optimistic/confirmed like toggle.
+ * @param {string} videoId
+ * @param {string} commentId
+ * @param {{ isLiked: boolean, likes: number, likesFormatted: string }} state
+ */
+export function updateCachedCommentLikeState(videoId, commentId, state) {
+  if (!videoId || !commentId) return;
+  for (const [key, record] of videoCache.entries()) {
+    if (!key.startsWith(`${videoId}:`) || !Array.isArray(record?.rawComments)) continue;
+    for (const c of record.rawComments) {
+      if (c.id === commentId) {
+        c.isLiked = Boolean(state.isLiked);
+        c.likes = state.likes;
+        c.likesFormatted = state.likesFormatted;
+      }
+    }
+  }
 }
