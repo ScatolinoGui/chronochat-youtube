@@ -10,6 +10,7 @@
 
 import { getExtensionUrl } from '../shared/browser-compat.js';
 import { BRIDGE_CHANNEL, LIMITS, logger } from '../shared/defaults.js';
+import { isAllowedInlineAssetUrl } from '../shared/emote-manager.js';
 import {
   extractTimestampsFromText,
   sanitizeHttpsUrl,
@@ -236,10 +237,14 @@ async function clearIdbCache(videoId) {
         const idx = store.index('videoId');
         const range = IDBKeyRange.only(videoId);
         idx.openCursor(range).onsuccess = (ev) => {
-          const cursor = ev.target.result;
-          if (cursor) {
-            cursor.delete();
-            cursor.continue();
+          try {
+            const cursor = ev.target.result;
+            if (cursor) {
+              cursor.delete();
+              cursor.continue();
+            }
+          } catch {
+            resolve();
           }
         };
       }
@@ -419,9 +424,179 @@ function readYouTubeText(textObj) {
   if (typeof textObj.simpleText === 'string') return textObj.simpleText;
   if (typeof textObj.content === 'string') return textObj.content;
   if (Array.isArray(textObj.runs)) {
-    return textObj.runs.map((run) => run?.text || '').join('');
+    return textObj.runs
+      .map((run) => {
+        if (typeof run?.text === 'string' && run.text.length > 0) return run.text;
+        if (run?.emoji) {
+          return run.emoji.shortcuts?.[0] || run.emoji.emojiId || '';
+        }
+        return '';
+      })
+      .join('');
   }
   return '';
+}
+
+/**
+ * Extracts structured runs and shortcut->CDN map from classic commentRenderer contentText.runs.
+ * @param {any} contentText
+ * @returns {{ text: string, runs: Array<any>, youtubeEmojis: Record<string, string> }}
+ */
+export function extractClassicContentRuns(contentText) {
+  const rawRuns = Array.isArray(contentText?.runs) ? contentText.runs : null;
+  if (!rawRuns) {
+    return {
+      text: sanitizePlainText(readYouTubeText(contentText)),
+      runs: [],
+      youtubeEmojis: {}
+    };
+  }
+
+  const runs = [];
+  const textParts = [];
+  const youtubeEmojis = {};
+
+  for (const run of rawRuns) {
+    if (!run || typeof run !== 'object') continue;
+    if (run.emoji) {
+      const shortcut = sanitizePlainText(
+        run.emoji.shortcuts?.[0] || run.emoji.emojiId || run.text || ''
+      );
+      const thumbs = run.emoji.image?.thumbnails;
+      const rawUrl = Array.isArray(thumbs) && thumbs.length > 0
+        ? thumbs[thumbs.length - 1]?.url || thumbs[0]?.url
+        : '';
+      const safeUrl = isAllowedInlineAssetUrl(rawUrl);
+
+      if (shortcut) {
+        textParts.push(shortcut);
+      }
+      if (shortcut && safeUrl) {
+        youtubeEmojis[shortcut] = safeUrl;
+        runs.push({ type: 'emoji', text: shortcut, label: shortcut, url: safeUrl });
+      } else if (shortcut) {
+        runs.push({ type: 'text', text: shortcut });
+      }
+      continue;
+    }
+
+    if (typeof run.text === 'string' && run.text.length > 0) {
+      const clean = run.text.replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, '');
+      if (clean) {
+        textParts.push(clean);
+        runs.push({ type: 'text', text: clean });
+      }
+    }
+  }
+
+  return {
+    text: sanitizePlainText(textParts.join('')),
+    runs,
+    youtubeEmojis
+  };
+}
+
+/**
+ * Extracts structured runs and shortcut->CDN map from modern commentEntityPayload.properties.content.
+ * Handles attachmentRuns / commandRuns image sources even when emojis are glued without spaces.
+ * @param {any} contentProp
+ * @returns {{ text: string, runs: Array<any>, youtubeEmojis: Record<string, string> }}
+ */
+export function extractModernContentRuns(contentProp) {
+  const rawContent = typeof contentProp?.content === 'string' ? contentProp.content : '';
+  const cleanText = sanitizePlainText(rawContent);
+  if (!rawContent) {
+    return { text: cleanText, runs: [], youtubeEmojis: {} };
+  }
+
+  const attachmentRuns = Array.isArray(contentProp?.attachmentRuns) ? contentProp.attachmentRuns : [];
+  const commandRuns = Array.isArray(contentProp?.commandRuns) ? contentProp.commandRuns : [];
+  const youtubeEmojis = {};
+  const spans = [];
+
+  const collectImageUrl = (node) => {
+    const sources =
+      node?.element?.type?.imageType?.image?.sources ||
+      node?.image?.sources ||
+      node?.emoji?.image?.thumbnails ||
+      null;
+    if (!Array.isArray(sources) || sources.length === 0) return null;
+    for (let i = sources.length - 1; i >= 0; i -= 1) {
+      const safe = isAllowedInlineAssetUrl(sources[i]?.url);
+      if (safe) return safe;
+    }
+    return null;
+  };
+
+  const codepoints = Array.from(rawContent);
+
+  for (const candidateRun of [...attachmentRuns, ...commandRuns]) {
+    if (!candidateRun || typeof candidateRun !== 'object') continue;
+    const url = collectImageUrl(candidateRun);
+    if (!url) continue;
+
+    const start = Number(candidateRun.startIndex);
+    const len = Number(candidateRun.length);
+    let shortcut = '';
+    let utf16Start = -1;
+    let utf16End = -1;
+
+    if (Number.isFinite(start) && Number.isFinite(len) && start >= 0 && len > 0) {
+      const utf16Slice = rawContent.slice(start, start + len);
+      const cpSlice = codepoints.slice(start, start + len).join('');
+      if (utf16Slice && (utf16Slice.startsWith(':') || !cpSlice.startsWith(':'))) {
+        shortcut = utf16Slice.trim();
+        utf16Start = start;
+        utf16End = start + len;
+      } else if (cpSlice) {
+        shortcut = cpSlice.trim();
+      }
+    }
+
+    if (!shortcut) {
+      shortcut = sanitizePlainText(
+        candidateRun.emoji?.shortcuts?.[0] ||
+          candidateRun.element?.properties?.accessibilityLabel ||
+          ''
+      );
+    }
+
+    if (shortcut) {
+      youtubeEmojis[shortcut] = url;
+      if (utf16Start >= 0 && utf16End > utf16Start) {
+        spans.push({ start: utf16Start, end: utf16End, shortcut, url });
+      }
+    }
+  }
+
+  if (spans.length === 0) {
+    return {
+      text: cleanText,
+      runs: cleanText ? [{ type: 'text', text: cleanText }] : [],
+      youtubeEmojis
+    };
+  }
+
+  spans.sort((a, b) => a.start - b.start || a.end - b.end);
+  const runs = [];
+  let cursor = 0;
+  for (const sp of spans) {
+    if (sp.start < cursor) continue;
+    if (sp.start > cursor) {
+      runs.push({ type: 'text', text: rawContent.slice(cursor, sp.start) });
+    }
+    runs.push({ type: 'emoji', text: sp.shortcut, label: sp.shortcut, url: sp.url });
+    cursor = sp.end;
+  }
+  if (cursor < rawContent.length) {
+    runs.push({ type: 'text', text: rawContent.slice(cursor) });
+  }
+
+  return {
+    text: cleanText,
+    runs,
+    youtubeEmojis
+  };
 }
 
 function extractCommentInitFromNextJson(data) {
@@ -628,7 +803,8 @@ function parseClassicCommentRenderer(cr, { threadPinned = false, isReply = false
   if (!cr || typeof cr !== 'object') return null;
 
   const id = cr.commentId ? String(cr.commentId) : null;
-  const text = sanitizePlainText(readYouTubeText(cr.contentText));
+  const contentParsed = extractClassicContentRuns(cr.contentText);
+  const text = contentParsed.text;
   if (!id || !text) return null;
 
   const author = sanitizePlainText(readYouTubeText(cr.authorText)) || 'Anonymous';
@@ -659,6 +835,8 @@ function parseClassicCommentRenderer(cr, { threadPinned = false, isReply = false
     authorChannelId,
     avatarUrl: sanitizeHttpsUrl(rawAvatar),
     text,
+    runs: contentParsed.runs,
+    youtubeEmojis: Object.keys(contentParsed.youtubeEmojis).length > 0 ? contentParsed.youtubeEmojis : null,
     likes,
     likesFormatted,
     isLiked: likeData.isLiked,
@@ -689,7 +867,8 @@ function parseModernCommentViewModel(
   if (!cep) return null;
 
   const id = String(cep.properties?.commentId || vm.commentId || vm.commentKey || '');
-  const text = sanitizePlainText(cep.properties?.content?.content || '');
+  const contentParsed = extractModernContentRuns(cep.properties?.content);
+  const text = contentParsed.text;
   if (!id || !text) return null;
 
   const author = sanitizePlainText(
@@ -729,6 +908,8 @@ function parseModernCommentViewModel(
     authorChannelId,
     avatarUrl,
     text,
+    runs: contentParsed.runs,
+    youtubeEmojis: Object.keys(contentParsed.youtubeEmojis).length > 0 ? contentParsed.youtubeEmojis : null,
     likes,
     likesFormatted,
     isLiked: likeData.isLiked,
@@ -907,6 +1088,8 @@ function buildTimestampEntries(comments, videoDuration) {
         text: ts.contextText,
         lineText: ts.lineText,
         fullText: comment.text,
+        runs: Array.isArray(comment.runs) && comment.runs.length > 0 ? comment.runs : null,
+        youtubeEmojis: comment.youtubeEmojis || null,
         timestampSec: ts.timestampSec,
         timestampFormatted: ts.timestampFormatted,
         likes: comment.likes,
@@ -935,6 +1118,16 @@ function scrapeRenderedDomComments(videoDuration) {
     const textEl = thread.querySelector('#content-text');
     const text = sanitizePlainText(textEl?.textContent || '');
     if (!text) continue;
+    const youtubeEmojis = {};
+    if (textEl) {
+      for (const imgEl of textEl.querySelectorAll('img[alt]')) {
+        const alt = sanitizePlainText(imgEl.getAttribute('alt') || '');
+        const safeUrl = isAllowedInlineAssetUrl(imgEl.getAttribute('src') || '');
+        if (alt && safeUrl) {
+          youtubeEmojis[alt] = safeUrl;
+        }
+      }
+    }
 
     const authorEl = thread.querySelector('#author-text');
     const author = sanitizePlainText(authorEl?.textContent || '') || 'Anonymous';
@@ -952,6 +1145,7 @@ function scrapeRenderedDomComments(videoDuration) {
       authorChannelId: null,
       avatarUrl,
       text,
+      youtubeEmojis: Object.keys(youtubeEmojis).length > 0 ? youtubeEmojis : null,
       likes,
       likesFormatted,
       isPinned,

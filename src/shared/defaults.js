@@ -23,6 +23,8 @@ export const LIMITS = Object.freeze({
   MIN_COOLDOWN_SEC: 0,
   MAX_COOLDOWN_SEC: 120,
   MAX_TOP_COMMENTS_LIMIT: 10000,
+  MIN_LIVE_CHAT_PER_SEC: 1,
+  MAX_LIVE_CHAT_PER_SEC: 10,
   CACHE_MAX_VIDEOS: 15,
   IDB_MAX_VIDEOS: 25,
   IDB_TTL_MS: 24 * 60 * 60 * 1000
@@ -50,6 +52,8 @@ export const SORT_ORDERS = Object.freeze(['top', 'newest']);
 export const TIMELINE_STYLES = Object.freeze(['curve-only', 'markers-only', 'full', 'disabled']);
 export const SCREENSHOT_MODES = Object.freeze(['video-frame', 'card-only']);
 export const SCREENSHOT_CARD_THEMES = Object.freeze(['dark', 'light', 'transparent']);
+export const SOURCE_MODES = Object.freeze(['comments', 'live-chat', 'hybrid']);
+export const LIVE_CHAT_OVERLAY_MODES = Object.freeze(['unified', 'compact-stack', 'danmaku']);
 
 export const FONT_PRESETS = Object.freeze({
   system: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
@@ -141,6 +145,19 @@ export const DEFAULT_SETTINGS = Object.freeze({
   // Core state & display mode
   enabled: true,
   displayMode: 'stack', // 'pill' | 'stack' | 'danmaku' | 'spotlight'
+  sourceMode: 'comments', // 'comments' | 'live-chat' | 'hybrid'
+  liveChatOverlayMode: 'unified', // 'unified' | 'compact-stack' | 'danmaku' (used in hybrid mode)
+  liveChatMaxPerSec: 3, // 1..10 messages per second sampling cap
+
+  // Optional third-party emote packs (opt-in only, disabled by default)
+  emotesEnabled: false,
+  emoteProviders: {
+    bttv: true,
+    ffz: true,
+    seventv: true
+  },
+  emoteAnimated: true,
+  channelTwitchMap: {},
 
   // Positioning
   positionPreset: 'bottom-left',
@@ -272,6 +289,8 @@ export function cloneDefaults() {
   return {
     ...DEFAULT_SETTINGS,
     customPosition: { ...DEFAULT_SETTINGS.customPosition },
+    emoteProviders: { ...DEFAULT_SETTINGS.emoteProviders },
+    channelTwitchMap: { ...DEFAULT_SETTINGS.channelTwitchMap },
     spoilerKeywords: [...DEFAULT_SETTINGS.spoilerKeywords],
     blockedChannels: [...DEFAULT_SETTINGS.blockedChannels],
     shortcuts: { ...DEFAULT_SETTINGS.shortcuts }

@@ -11,9 +11,15 @@ import {
 import {
   getManifestVersion,
   queryTabs,
+  requestOptionalHostPermissions,
   sendTabMessage
 } from '../shared/browser-compat.js';
 import { FONT_PRESETS, THEME_PRESETS } from '../shared/defaults.js';
+import {
+  EMOTE_OPTIONAL_ORIGINS,
+  EmoteManager,
+  renderRichTextNodes
+} from '../shared/emote-manager.js';
 import { t } from '../shared/i18n.js';
 import { createSvgIcon } from '../shared/icons.js';
 import { buildPixBrCode, createQrSvgElement } from '../shared/pix-qr.js';
@@ -87,6 +93,9 @@ const els = {
   hidePause: document.getElementById('opt-hide-pause'),
   hideAds: document.getElementById('opt-hide-ads'),
   clickAction: document.getElementById('opt-click-action'),
+  liveChatOverlayMode: document.getElementById('opt-live-chat-mode'),
+  liveChatMaxPerSec: document.getElementById('opt-live-chat-rate'),
+  valLiveChatMaxPerSec: document.getElementById('val-live-chat-rate'),
   // Filters
   limit: document.getElementById('opt-limit'),
   sort: document.getElementById('opt-sort'),
@@ -148,6 +157,18 @@ const els = {
   screenshotAction: document.getElementById('opt-screenshot-action'),
   screenshotFormat: document.getElementById('opt-screenshot-format'),
   screenshotWatermark: document.getElementById('opt-screenshot-watermark'),
+  // Emotes (opt-in)
+  emotesEnabled: document.getElementById('opt-emotes-enabled'),
+  emotesPermDenied: document.getElementById('emotes-perm-denied'),
+  subEmotes: document.getElementById('sub-emotes'),
+  emoteBttv: document.getElementById('opt-emote-bttv'),
+  emoteFfz: document.getElementById('opt-emote-ffz'),
+  emote7tv: document.getElementById('opt-emote-7tv'),
+  emoteAnimated: document.getElementById('opt-emote-animated'),
+  inputEmoteYt: document.getElementById('input-emote-yt'),
+  inputEmoteTwitch: document.getElementById('input-emote-twitch'),
+  btnAddEmoteMap: document.getElementById('btn-add-emote-map'),
+  emoteMapList: document.getElementById('emote-map-list'),
   // Shortcuts & Backup
   shortcutInputs: Array.from(document.querySelectorAll('.shortcut-input')),
   cacheStatusText: document.getElementById('cache-status-text'),
@@ -426,6 +447,11 @@ function populateAllControls(s) {
   els.hidePause.checked = Boolean(s.hideOnPause);
   els.hideAds.checked = Boolean(s.hideDuringAds);
   els.clickAction.value = s.clickAction || 'scroll-to-comment';
+  els.liveChatOverlayMode.value = ['unified', 'compact-stack', 'danmaku'].includes(s.liveChatOverlayMode)
+    ? s.liveChatOverlayMode
+    : 'unified';
+  els.liveChatMaxPerSec.value = String(s.liveChatMaxPerSec ?? 3);
+  els.valLiveChatMaxPerSec.textContent = `${els.liveChatMaxPerSec.value}/s`;
 
   // Tab 3
   els.limit.value = String(s.maxCommentsToFetch ?? 400);
@@ -498,6 +524,15 @@ function populateAllControls(s) {
   els.screenshotFormat.value = s.screenshotFormat === 'jpeg' ? 'jpeg' : 'png';
   els.screenshotWatermark.checked = Boolean(s.screenshotWatermark);
 
+  const emotesOn = Boolean(s.emotesEnabled);
+  els.emotesEnabled.checked = emotesOn;
+  setSubControlsEnabled(els.subEmotes, emotesOn);
+  els.emoteBttv.checked = s.emoteProviders?.bttv !== false;
+  els.emoteFfz.checked = s.emoteProviders?.ffz !== false;
+  els.emote7tv.checked = s.emoteProviders?.seventv !== false;
+  els.emoteAnimated.checked = s.emoteAnimated !== false;
+  renderEmoteChannelMap(s.channelTwitchMap || {}, s.language);
+
   // Tab 5
   for (const input of els.shortcutInputs) {
     const scKey = input.dataset.sc;
@@ -554,12 +589,23 @@ function updateLivePreview(s) {
     s.language === 'en'
       ? 'This podcast moment was insane! The turning point at 1:23:45 changed the whole episode.'
       : 'Esse momento do podcast foi absurdo! A virada na conversa aos 1:23:45 mudou tudo no episódio inteiro.';
-  els.mockText.textContent =
-    s.stripLeadingTimestamp !== false ? basePreview : `01:23:45 - ${basePreview}`;
-  const secondaryPreview =
+  const mainPreviewText = s.stripLeadingTimestamp !== false ? basePreview : `01:23:45 - ${basePreview}`;
+  const previewEmoteMap = s.emotesEnabled ? previewEmoteManager.getMap() : null;
+  const sampleEmote = previewEmoteMap?.size > 0
+    ? (previewEmoteMap.has('Clap') ? 'Clap' : previewEmoteMap.has('CatJAM') ? 'CatJAM' : previewEmoteMap.keys().next().value)
+    : '';
+  const secondaryBase =
     s.language === 'en' ? 'Look at that reaction!' : 'Olha a reação nessa hora!';
-  els.mockText2.textContent =
-    s.stripLeadingTimestamp !== false ? secondaryPreview : `01:23:41 - ${secondaryPreview}`;
+  const secondaryPreview = sampleEmote ? `${secondaryBase} ${sampleEmote}` : secondaryBase;
+  const secPreviewText = s.stripLeadingTimestamp !== false ? secondaryPreview : `01:23:41 - ${secondaryPreview}`;
+
+  if (s.emotesEnabled && previewEmoteMap?.size > 0) {
+    renderRichTextNodes(els.mockText, mainPreviewText, previewEmoteMap, { height: '1.4em' });
+    renderRichTextNodes(els.mockText2, secPreviewText, previewEmoteMap, { height: '1.4em' });
+  } else {
+    els.mockText.textContent = mainPreviewText;
+    els.mockText2.textContent = secPreviewText;
+  }
 
   // Position mock stage alignment based on positionPreset
   const st = els.mockStage.style;
@@ -646,7 +692,7 @@ function formatKeyEventToShortcut(ev) {
 }
 
 function renderSupportArea(lang) {
-  const version = getManifestVersion('2.0.0');
+  const version = getManifestVersion('3.0.0');
   els.aboutVersionPill.textContent = t('aboutVersionLabel', { version }, lang);
 
   const { links, pix, reportBugUrl, privacyPolicyUrl } = getActiveSupportOptions();
@@ -714,6 +760,42 @@ function renderSupportArea(lang) {
     }
   } else {
     els.pixSupportCard.hidden = true;
+  }
+}
+
+const previewEmoteManager = new EmoteManager();
+
+function renderEmoteChannelMap(channelMap, lang) {
+  if (!els.emoteMapList) return;
+  while (els.emoteMapList.firstChild) {
+    els.emoteMapList.removeChild(els.emoteMapList.firstChild);
+  }
+  const entries = Object.entries(channelMap || {});
+  if (entries.length === 0) {
+    const empty = document.createElement('li');
+    empty.className = 'hint';
+    empty.textContent = t('emoteMapEmpty', {}, lang);
+    els.emoteMapList.appendChild(empty);
+    return;
+  }
+  for (const [ytName, twLogin] of entries) {
+    const li = document.createElement('li');
+    li.className = 'muted-item';
+    const label = document.createElement('span');
+    label.textContent = `${ytName} -> ${twLogin}`;
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'btn-mini';
+    btn.textContent = t('removeBtn', {}, lang);
+    btn.addEventListener('click', async () => {
+      const next = { ...(currentSettings.channelTwitchMap || {}) };
+      delete next[ytName];
+      await applyAndSave({ channelTwitchMap: next });
+      renderEmoteChannelMap(next, currentSettings.language);
+    });
+    li.appendChild(label);
+    li.appendChild(btn);
+    els.emoteMapList.appendChild(li);
   }
 }
 
@@ -913,6 +995,13 @@ function bindEvents() {
   bindCheck(els.hidePause, 'hideOnPause');
   bindCheck(els.hideAds, 'hideDuringAds');
   els.clickAction.addEventListener('change', () => applyAndSave({ clickAction: els.clickAction.value }));
+  els.liveChatOverlayMode.addEventListener('change', () => {
+    const val = ['unified', 'compact-stack', 'danmaku'].includes(els.liveChatOverlayMode.value)
+      ? els.liveChatOverlayMode.value
+      : 'unified';
+    applyAndSave({ liveChatOverlayMode: val });
+  });
+  bindSimpleRange(els.liveChatMaxPerSec, els.valLiveChatMaxPerSec, 'liveChatMaxPerSec', (v) => Math.round(v), '/s');
 
   // Tab 3: Filters & Anti-Spoiler
   els.limit.addEventListener('change', () => {
@@ -1045,6 +1134,74 @@ function bindEvents() {
   els.screenshotAction.addEventListener('change', () => applyAndSave({ screenshotAction: els.screenshotAction.value }));
   els.screenshotFormat.addEventListener('change', () => applyAndSave({ screenshotFormat: els.screenshotFormat.value }));
   bindCheck(els.screenshotWatermark, 'screenshotWatermark');
+
+  els.emotesEnabled.addEventListener('change', async () => {
+    const wantsEnable = els.emotesEnabled.checked;
+    els.emotesPermDenied.hidden = true;
+    if (!wantsEnable) {
+      previewEmoteManager.clear();
+      setSubControlsEnabled(els.subEmotes, false);
+      await applyAndSave({ emotesEnabled: false });
+      return;
+    }
+
+    const granted = await requestOptionalHostPermissions(EMOTE_OPTIONAL_ORIGINS);
+    if (!granted) {
+      els.emotesEnabled.checked = false;
+      els.emotesPermDenied.hidden = false;
+      setSubControlsEnabled(els.subEmotes, false);
+      await applyAndSave({ emotesEnabled: false });
+      return;
+    }
+
+    setSubControlsEnabled(els.subEmotes, true);
+    await applyAndSave({ emotesEnabled: true });
+    await previewEmoteManager.loadForSettings(currentSettings);
+    updateLivePreview(currentSettings);
+  });
+
+  const bindEmoteProvider = (inputEl, key) => {
+    inputEl.addEventListener('change', async () => {
+      const nextProviders = {
+        ...(currentSettings.emoteProviders || { bttv: true, ffz: true, seventv: true }),
+        [key]: inputEl.checked
+      };
+      await applyAndSave({ emoteProviders: nextProviders });
+      if (currentSettings.emotesEnabled) {
+        await previewEmoteManager.loadForSettings(currentSettings);
+        updateLivePreview(currentSettings);
+      }
+    });
+  };
+  bindEmoteProvider(els.emoteBttv, 'bttv');
+  bindEmoteProvider(els.emoteFfz, 'ffz');
+  bindEmoteProvider(els.emote7tv, 'seventv');
+
+  els.emoteAnimated.addEventListener('change', async () => {
+    await applyAndSave({ emoteAnimated: els.emoteAnimated.checked });
+    if (currentSettings.emotesEnabled) {
+      await previewEmoteManager.loadForSettings(currentSettings);
+      updateLivePreview(currentSettings);
+    }
+  });
+
+  const addEmoteChannelMap = async () => {
+    const ytName = els.inputEmoteYt.value.trim();
+    const twLogin = els.inputEmoteTwitch.value.trim().replace(/^@/, '');
+    if (!ytName || !twLogin) return;
+    const nextMap = { ...(currentSettings.channelTwitchMap || {}), [ytName]: twLogin };
+    els.inputEmoteYt.value = '';
+    els.inputEmoteTwitch.value = '';
+    await applyAndSave({ channelTwitchMap: nextMap });
+    renderEmoteChannelMap(nextMap, currentSettings.language);
+  };
+  els.btnAddEmoteMap.addEventListener('click', addEmoteChannelMap);
+  els.inputEmoteTwitch.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Enter') {
+      ev.preventDefault();
+      addEmoteChannelMap();
+    }
+  });
 
   // Tab 5: Shortcuts Recorder & Backup
   for (const input of els.shortcutInputs) {
@@ -1238,6 +1395,9 @@ function bindEvents() {
 
 async function init() {
   currentSettings = await getSettings();
+  if (currentSettings.emotesEnabled) {
+    await previewEmoteManager.loadForSettings(currentSettings);
+  }
   bindTabs();
   applyLabels(currentSettings.language);
   renderSupportArea(currentSettings.language);

@@ -50,6 +50,30 @@
       </div>
     </section>
 
+    <section id="source-card" class="card" hidden>
+      <div id="label-source" class="card-label">Fonte do replay</div>
+      <div class="source-segmented" id="source-segmented" role="group" aria-label="Replay Source">
+        <button type="button" class="source-btn" data-source="comments">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/>
+          </svg>
+          <span class="source-name" data-i18n="sourceComments">Comentários</span>
+        </button>
+        <button type="button" class="source-btn" data-source="live-chat">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <circle cx="12" cy="12" r="2"/><path d="M16.24 7.76a6 6 0 0 1 0 8.49"/><path d="M7.76 16.24a6 6 0 0 1 0-8.49"/>
+          </svg>
+          <span class="source-name" data-i18n="sourceLiveChat">Chat ao vivo</span>
+        </button>
+        <button type="button" class="source-btn" data-source="hybrid">
+          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+            <polygon points="12 2 2 7 12 12 22 7 12 2"/><polyline points="2 17 12 22 22 17"/><polyline points="2 12 12 17 22 12"/>
+          </svg>
+          <span class="source-name" data-i18n="sourceHybrid">Híbrido</span>
+        </button>
+      </div>
+    </section>
+
     <button type="button" id="btn-simulate" class="btn-simulate">
       <svg viewBox="0 0 24 24" width="14" height="14" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
         <polygon points="6 4 20 12 6 20 6 4"/>

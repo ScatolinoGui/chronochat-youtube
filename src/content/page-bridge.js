@@ -1129,6 +1129,78 @@
   }
 
   /**
+   * Extracts initial Live Chat / Live Chat Replay continuation metadata from watch data.
+   */
+  function extractLiveChatInitFromResponse(data) {
+    const empty = {
+      hasLiveChat: false,
+      isReplay: false,
+      continuation: null
+    };
+    if (!data || typeof data !== 'object') return empty;
+
+    try {
+      const renderer =
+        data?.contents?.twoColumnWatchNextResults?.conversationBar?.liveChatRenderer ||
+        data?.conversationBar?.liveChatRenderer ||
+        null;
+
+      if (!renderer || typeof renderer !== 'object') {
+        return empty;
+      }
+
+      const continuations = Array.isArray(renderer.continuations) ? renderer.continuations : [];
+      let continuation = null;
+      let hasReplayToken = Boolean(renderer.isReplay);
+
+      for (const item of continuations) {
+        if (!item || typeof item !== 'object') continue;
+        if (item.liveChatReplayContinuationData?.continuation) {
+          continuation = item.liveChatReplayContinuationData.continuation;
+          hasReplayToken = true;
+          break;
+        }
+        if (item.reloadContinuationData?.continuation) {
+          continuation = item.reloadContinuationData.continuation;
+          break;
+        }
+        if (item.timedContinuationData?.continuation) {
+          continuation = item.timedContinuationData.continuation;
+          break;
+        }
+        if (item.invalidationContinuationData?.continuation) {
+          continuation = item.invalidationContinuationData.continuation;
+          break;
+        }
+        if (item.playerSeekContinuationData?.continuation) {
+          continuation = item.playerSeekContinuationData.continuation;
+          hasReplayToken = true;
+          break;
+        }
+      }
+
+      if (!continuation && Array.isArray(renderer.header?.liveChatHeaderRenderer?.viewSelector?.sortFilterSubMenuRenderer?.subMenuItems)) {
+        const subItems = renderer.header.liveChatHeaderRenderer.viewSelector.sortFilterSubMenuRenderer.subMenuItems;
+        for (const sub of subItems) {
+          const token = sub?.continuation?.reloadContinuationData?.continuation;
+          if (token) {
+            continuation = token;
+            break;
+          }
+        }
+      }
+
+      return {
+        hasLiveChat: Boolean(continuation),
+        isReplay: hasReplayToken,
+        continuation
+      };
+    } catch {
+      return empty;
+    }
+  }
+
+  /**
    * Returns initial watch data if it matches the requested videoId.
    */
   function readInitialData(targetVideoId) {
@@ -1216,6 +1288,71 @@
     }
   }
 
+  /**
+   * Performs a same-origin InnerTube /youtubei/v1/live_chat/get_live_chat_replay request.
+   */
+  async function performLiveChatReplay(requestId, payload) {
+    const cfg = readYtcfg();
+    const apiKey = payload?.apiKey || cfg?.apiKey;
+    const context = payload?.context || cfg?.context;
+    const continuation = payload?.continuation;
+
+    if (!apiKey || !context) {
+      throw new Error('Missing YouTube InnerTube configuration (ytcfg)');
+    }
+    if (!continuation) {
+      throw new Error('Missing live chat replay continuation token');
+    }
+
+    const controller = new AbortController();
+    activeRequests.set(requestId, controller);
+
+    try {
+      const body = {
+        context,
+        continuation
+      };
+
+      if (payload?.playerOffsetMs !== undefined && payload?.playerOffsetMs !== null && Number.isFinite(Number(payload.playerOffsetMs))) {
+        body.currentPlayerState = {
+          playerOffsetMs: String(Math.max(0, Math.round(Number(payload.playerOffsetMs))))
+        };
+      }
+
+      const { headers } = await buildInnerTubeHeaders({
+        cfg: {
+          ...cfg,
+          context,
+          clientName: payload?.clientName || cfg?.clientName,
+          clientVersion: payload?.clientVersion || cfg?.clientVersion,
+          visitorData: payload?.visitorData || cfg?.visitorData
+        },
+        payload,
+        includeAuth: true
+      });
+
+      const url = `/youtubei/v1/live_chat/get_live_chat_replay?key=${encodeURIComponent(apiKey)}&prettyPrint=false`;
+      const response = await fetch(url, {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers,
+        body: JSON.stringify(body),
+        signal: controller.signal
+      });
+
+      if (!response.ok) {
+        const httpErr = new Error(`Live Chat Replay HTTP ${response.status}`);
+        httpErr.name = 'HttpError';
+        httpErr.status = response.status;
+        throw httpErr;
+      }
+
+      return await response.json();
+    } finally {
+      activeRequests.delete(requestId);
+    }
+  }
+
   function reply(requestId, ok, data, error) {
     window.postMessage(
       {
@@ -1262,11 +1399,31 @@
         const cfg = readYtcfg();
         const initialData = readInitialData(payload?.videoId || null);
         const commentInit = extractCommentInitFromResponse(initialData);
+        const liveChatInit = extractLiveChatInitFromResponse(initialData);
         const safeCfg = cfg ? JSON.parse(JSON.stringify(cfg)) : null;
         reply(requestId, true, {
           ytcfg: safeCfg,
-          commentInit
+          commentInit,
+          liveChatInit
         });
+        return;
+      }
+
+      if (action === 'GET_LIVE_CHAT_INIT') {
+        const targetVideoId = payload?.videoId || getVideoIdFromLocation();
+        const initialData = readInitialData(targetVideoId);
+        let liveChatInit = extractLiveChatInitFromResponse(initialData);
+        if (!liveChatInit.continuation && targetVideoId) {
+          const nextJson = await performInnerTubeNext(requestId, { videoId: targetVideoId });
+          liveChatInit = extractLiveChatInitFromResponse(nextJson);
+        }
+        reply(requestId, true, liveChatInit);
+        return;
+      }
+
+      if (action === 'INNERTUBE_LIVE_CHAT_REPLAY') {
+        const json = await performLiveChatReplay(requestId, payload);
+        reply(requestId, true, json);
         return;
       }
 

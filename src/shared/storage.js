@@ -13,8 +13,10 @@ import {
 import {
   DEFAULT_SETTINGS,
   LIMITS,
+  LIVE_CHAT_OVERLAY_MODES,
   SCREENSHOT_CARD_THEMES,
   SCREENSHOT_MODES,
+  SOURCE_MODES,
   THEME_PRESETS,
   TIMELINE_STYLES,
   cloneDefaults,
@@ -54,6 +56,10 @@ export function mergeWithDefaults(raw) {
     customPosition: {
       ...base.customPosition,
       ...(raw.customPosition && typeof raw.customPosition === 'object' ? raw.customPosition : {})
+    },
+    emoteProviders: {
+      ...base.emoteProviders,
+      ...(raw.emoteProviders && typeof raw.emoteProviders === 'object' ? raw.emoteProviders : {})
     },
     shortcuts: {
       ...base.shortcuts,
@@ -174,6 +180,41 @@ export function mergeWithDefaults(raw) {
   merged.editorPeakWindowSec = Math.round(clampNumber(merged.editorPeakWindowSec, 10, 60, base.editorPeakWindowSec));
   merged.editorMinPeakGapSec = Math.round(clampNumber(merged.editorMinPeakGapSec, 15, 300, base.editorMinPeakGapSec));
   merged.editorIncludeIntroChapter = merged.editorIncludeIntroChapter !== false;
+
+  // Live Chat Replay & Hybrid mode normalization (migrate legacy 'stack' -> 'compact-stack')
+  merged.sourceMode = SOURCE_MODES.includes(merged.sourceMode) ? merged.sourceMode : base.sourceMode;
+  const rawLiveMode = merged.liveChatOverlayMode === 'stack' ? 'compact-stack' : merged.liveChatOverlayMode;
+  merged.liveChatOverlayMode = LIVE_CHAT_OVERLAY_MODES.includes(rawLiveMode)
+    ? rawLiveMode
+    : base.liveChatOverlayMode;
+  merged.liveChatMaxPerSec = Math.round(
+    clampNumber(
+      merged.liveChatMaxPerSec,
+      LIMITS.MIN_LIVE_CHAT_PER_SEC,
+      LIMITS.MAX_LIVE_CHAT_PER_SEC,
+      base.liveChatMaxPerSec
+    )
+  );
+
+  // Optional emotes normalization (strictly opt-in boolean)
+  merged.emotesEnabled = Boolean(merged.emotesEnabled);
+  merged.emoteProviders = {
+    bttv: merged.emoteProviders?.bttv !== false,
+    ffz: merged.emoteProviders?.ffz !== false,
+    seventv: merged.emoteProviders?.seventv !== false
+  };
+  merged.emoteAnimated = merged.emoteAnimated !== false;
+  const cleanChannelMap = {};
+  if (raw.channelTwitchMap && typeof raw.channelTwitchMap === 'object' && !Array.isArray(raw.channelTwitchMap)) {
+    for (const [ytCh, twLogin] of Object.entries(raw.channelTwitchMap)) {
+      const k = String(ytCh || '').trim();
+      const v = String(twLogin || '').trim().replace(/^@/, '');
+      if (k && v) {
+        cleanChannelMap[k] = v;
+      }
+    }
+  }
+  merged.channelTwitchMap = cleanChannelMap;
 
   // Sync preset visual tokens if a built-in preset is active and caller didn't override to custom.
   if (merged.themePreset && merged.themePreset !== 'custom' && THEME_PRESETS[merged.themePreset]) {

@@ -12,7 +12,7 @@ export function getExtensionUrl(resourcePath) {
   return resourcePath;
 }
 
-export function getManifestVersion(fallback = '2.0.0') {
+export function getManifestVersion(fallback = '3.0.0') {
   try {
     return extApi?.runtime?.getManifest?.()?.version || fallback;
   } catch {
@@ -144,4 +144,19 @@ export function createTab(createProperties) {
     // Fall back to callback style.
   }
   return callPromiseOrCallback(extApi.tabs.create, extApi.tabs, createProperties);
+}
+
+export async function requestOptionalHostPermissions(origins) {
+  if (!extApi?.permissions?.request || !Array.isArray(origins) || origins.length === 0) {
+    return true;
+  }
+  try {
+    const res = extApi.permissions.request({ origins });
+    if (res && typeof res.then === 'function') {
+      return Boolean(await res);
+    }
+    return Boolean(await callPromiseOrCallback(extApi.permissions.request, extApi.permissions, { origins }));
+  } catch {
+    return false;
+  }
 }

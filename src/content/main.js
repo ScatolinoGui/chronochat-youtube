@@ -34,7 +34,10 @@
     heatmapMod,
     radarMod,
     screenshotMod,
-    bookmarksMod
+    bookmarksMod,
+    liveChatMod,
+    twitchChatMod,
+    emoteMod
   ] = await Promise.all([
     import(resolveExtUrl('src/shared/browser-compat.js')),
     import(resolveExtUrl('src/shared/defaults.js')),
@@ -47,7 +50,10 @@
     import(resolveExtUrl('src/content/timeline-heatmap.js')),
     import(resolveExtUrl('src/content/radar-drawer.js')),
     import(resolveExtUrl('src/content/screenshot-capture.js')),
-    import(resolveExtUrl('src/shared/bookmarks-store.js'))
+    import(resolveExtUrl('src/shared/bookmarks-store.js')),
+    import(resolveExtUrl('src/content/live-chat-fetcher.js')),
+    import(resolveExtUrl('src/shared/twitch-chat-parser.js')),
+    import(resolveExtUrl('src/shared/emote-manager.js'))
   ]);
 
   const { addRuntimeMessageListener } = compatMod;
@@ -85,6 +91,14 @@
     listBookmarksByVideo,
     saveBookmark
   } = bookmarksMod;
+  const { LiveChatReplayManager, sampleLiveChatMessages } = liveChatMod;
+  const {
+    TwitchChatParseError,
+    applyTwitchOffset,
+    readTwitchChatFile
+  } = twitchChatMod;
+  const { EmoteManager } = emoteMod;
+  const emoteManager = new EmoteManager();
 
   let settings = await getSettings();
   logger.setDebugMode(settings.debugMode);
@@ -97,6 +111,10 @@
 
   /** @type {SyncEngine | null} */
   let syncEngine = null;
+  /** @type {SyncEngine | null} */
+  let liveChatSyncEngine = null;
+  /** @type {LiveChatReplayManager | null} */
+  let liveChatManager = null;
   /** @type {OverlayUI | null} */
   let overlayUI = null;
   /** @type {TimelineHeatmap | null} */
@@ -126,9 +144,29 @@
     usedFallback: false,
     fromCache: false,
     reason: null,
+    hasLiveChatReplay: false,
+    hasImportedChat: false,
+    importedChatFileName: '',
+    importedChatOffsetSec: 0,
+    importedChatBaseEntries: [],
+    liveChatBufferedCount: 0,
+    liveChatEntries: [],
     entries: [],
     bookmarks: []
   };
+
+  function getEffectiveSourceMode() {
+    if (!sessionState.hasLiveChatReplay && !sessionState.hasImportedChat) {
+      return 'comments';
+    }
+    return settings.sourceMode || 'comments';
+  }
+
+  function updateSourceActiveStates() {
+    const mode = getEffectiveSourceMode();
+    syncEngine?.setActive(mode !== 'live-chat');
+    liveChatSyncEngine?.setActive(mode !== 'comments');
+  }
 
   function getCurrentWatchVideoId() {
     try {
@@ -503,6 +541,10 @@
 
   function teardownSession() {
     abortActiveFetch();
+    focusHashAbort?.abort();
+    focusHashAbort = null;
+    pendingCommentLikes.clear();
+    emoteManager.clear();
     stoppedByUser = false;
 
     if (sessionController) {
@@ -513,6 +555,16 @@
     if (syncEngine) {
       syncEngine.destroy();
       syncEngine = null;
+    }
+
+    if (liveChatSyncEngine) {
+      liveChatSyncEngine.destroy();
+      liveChatSyncEngine = null;
+    }
+
+    if (liveChatManager) {
+      liveChatManager.destroy();
+      liveChatManager = null;
     }
 
     if (overlayUI) {
@@ -548,8 +600,117 @@
     sessionState.usedFallback = false;
     sessionState.fromCache = false;
     sessionState.reason = null;
+    sessionState.hasLiveChatReplay = false;
+    sessionState.hasImportedChat = false;
+    sessionState.importedChatFileName = '';
+    sessionState.importedChatOffsetSec = 0;
+    sessionState.importedChatBaseEntries = [];
+    sessionState.liveChatBufferedCount = 0;
+    sessionState.liveChatEntries = [];
     sessionState.entries = [];
     sessionState.bookmarks = [];
+  }
+
+  function refreshImportedChatState({ isSeek = false } = {}) {
+    if (!sessionState.hasImportedChat || sessionState.importedChatBaseEntries.length === 0) {
+      return;
+    }
+    const dur = readFiniteDuration(activeVideoEl);
+    const shifted = applyTwitchOffset(
+      sessionState.importedChatBaseEntries,
+      sessionState.importedChatOffsetSec,
+      dur
+    );
+    const sampled = sampleLiveChatMessages(shifted, settings.liveChatMaxPerSec);
+    sessionState.liveChatEntries = shifted;
+    sessionState.liveChatBufferedCount = shifted.length;
+
+    liveChatSyncEngine?.setLiveChatWindow(sampled, { isSeek });
+    radarDrawer?.setSourceCapabilities({
+      hasLiveChatReplay: sessionState.hasLiveChatReplay,
+      hasImportedChat: true,
+      importedChatMeta: {
+        fileName: sessionState.importedChatFileName,
+        count: shifted.length,
+        offsetSec: sessionState.importedChatOffsetSec
+      }
+    });
+    radarDrawer?.setLiveChatEntries(shifted);
+    syncCuratedVisuals();
+  }
+
+  async function handleImportChatFile(file) {
+    if (!file || !activeVideoId) return;
+    const targetVid = activeVideoId;
+    const lang = settings.language || 'pt-BR';
+    try {
+      const parsed = await readTwitchChatFile(file, {
+        videoDurationSec: readFiniteDuration(activeVideoEl)
+      });
+      if (activeVideoId !== targetVid) return;
+
+      sessionState.hasImportedChat = true;
+      sessionState.importedChatFileName = parsed.fileName || file.name || 'chat.json';
+      sessionState.importedChatOffsetSec = 0;
+      sessionState.importedChatBaseEntries = parsed.entries;
+
+      if (settings.sourceMode === 'comments') {
+        const saved = await saveSettings({ sourceMode: 'live-chat' });
+        if (activeVideoId !== targetVid) return;
+        settings = saved;
+      }
+      updateSourceActiveStates();
+      refreshImportedChatState({ isSeek: true });
+
+      const locale = lang === 'en' ? 'en-US' : 'pt-BR';
+      showPlayerToast(
+        t('toastImportedChatLoaded', { count: parsed.totalCount.toLocaleString(locale) }, lang)
+      );
+    } catch (err) {
+      let msgKey = 'toastImportedChatErrorFormat';
+      if (err instanceof TwitchChatParseError || err?.name === 'TwitchChatParseError') {
+        if (err.code === 'INVALID_JSON') msgKey = 'toastImportedChatErrorInvalid';
+        else if (err.code === 'FILE_TOO_LARGE') msgKey = 'toastImportedChatErrorLarge';
+        else if (err.code === 'EMPTY_FILE' || err.code === 'NO_MESSAGES') {
+          msgKey = 'toastImportedChatErrorEmpty';
+        }
+      }
+      showPlayerToast(t(msgKey, {}, lang));
+    }
+  }
+
+  function handleChangeChatOffset(nextOffsetSec) {
+    if (!sessionState.hasImportedChat) return;
+    sessionState.importedChatOffsetSec = Math.round(Number(nextOffsetSec) || 0);
+    refreshImportedChatState({ isSeek: true });
+  }
+
+  async function handleRemoveImportedChat() {
+    if (!sessionState.hasImportedChat) return;
+    const lang = settings.language || 'pt-BR';
+    sessionState.hasImportedChat = false;
+    sessionState.importedChatFileName = '';
+    sessionState.importedChatOffsetSec = 0;
+    sessionState.importedChatBaseEntries = [];
+
+    if (!sessionState.hasLiveChatReplay) {
+      sessionState.liveChatEntries = [];
+      sessionState.liveChatBufferedCount = 0;
+      liveChatSyncEngine?.setLiveChatWindow([], { isSeek: true });
+      if (settings.sourceMode !== 'comments') {
+        settings = await saveSettings({ sourceMode: 'comments' });
+      }
+    }
+
+    updateSourceActiveStates();
+    radarDrawer?.setSourceCapabilities({
+      hasLiveChatReplay: sessionState.hasLiveChatReplay,
+      hasImportedChat: false,
+      importedChatMeta: null
+    });
+    radarDrawer?.setLiveChatEntries(sessionState.liveChatEntries);
+    syncCuratedVisuals();
+    showPlayerToast(t('toastImportedChatRemoved', {}, lang));
   }
 
   /**
@@ -566,7 +727,16 @@
     sessionState.timestampEntriesCount = validEntries.length;
 
     const targetEntries = settings.applyTopLimitToHeatmapAndRadar ? overlayEntries : validEntries;
-    timelineHeatmap?.setEntries(targetEntries);
+    const effMode = getEffectiveSourceMode();
+    let heatmapEntries = targetEntries;
+    if (effMode === 'live-chat') {
+      heatmapEntries = sessionState.liveChatEntries;
+    } else if (effMode === 'hybrid' && sessionState.liveChatEntries.length > 0) {
+      heatmapEntries = [...targetEntries, ...sessionState.liveChatEntries].sort(
+        (a, b) => a.timestampSec - b.timestampSec
+      );
+    }
+    timelineHeatmap?.setEntries(heatmapEntries);
     radarDrawer?.setEntries(targetEntries);
   }
 
@@ -606,7 +776,7 @@
     let knownDuration = readFiniteDuration(videoEl);
 
     const onProgress = (progress) => {
-      if (signal.aborted) return;
+      if (signal.aborted || activeVideoId !== videoId) return;
       knownDuration = readFiniteDuration(videoEl) ?? knownDuration;
 
       sessionState.phase = progress.phase;
@@ -642,7 +812,7 @@
 
     try {
       const result = await taskFn(signal, knownDuration, onProgress);
-      if (signal.aborted) return;
+      if (signal.aborted || activeVideoId !== videoId) return;
 
       const finalDuration = readFiniteDuration(videoEl) ?? knownDuration;
       const validEntries = filterEntriesByDuration(result.entries, finalDuration);
@@ -736,7 +906,8 @@
       settings,
       videoId: activeVideoId,
       modeOverride,
-      onToast: showPlayerToast
+      onToast: showPlayerToast,
+      emoteMap: settings.emotesEnabled ? emoteManager.getMap() : null
     });
   }
 
@@ -898,6 +1069,10 @@
       showPlayerToast(t('toastDemoActionBlocked', {}, settings.language));
       return;
     }
+    if (entry.source === 'live-chat') {
+      showPlayerToast(t('liveChatUnavailableAction', {}, settings.language));
+      return;
+    }
     const proceed = () => {
       const found = findDomCommentElements(entry.commentId);
       if (found?.commentEl) {
@@ -980,6 +1155,10 @@
   async function handleToggleLike(entry) {
     if (isDemoEntry(entry)) {
       showPlayerToast(t('toastDemoActionBlocked', {}, settings.language));
+      return;
+    }
+    if (entry?.source === 'live-chat') {
+      showPlayerToast(t('liveChatUnavailableAction', {}, settings.language));
       return;
     }
     const commentId = entry?.commentId || entry?.id;
@@ -1134,11 +1313,38 @@
       }
     });
 
+    const initEffMode = getEffectiveSourceMode();
     syncEngine = new SyncEngine({
       videoEl,
       playerEl,
       overlayUI,
-      settings
+      settings,
+      channel: 'primary',
+      active: initEffMode !== 'live-chat'
+    });
+
+    liveChatSyncEngine = new SyncEngine({
+      videoEl,
+      playerEl,
+      overlayUI,
+      settings,
+      channel: 'live-chat',
+      active: initEffMode !== 'comments'
+    });
+
+    liveChatManager = new LiveChatReplayManager({
+      videoId,
+      maxPerSec: settings.liveChatMaxPerSec,
+      onWindowUpdated: (activeMessages, meta) => {
+        if (sessionSignal.aborted || activeVideoId !== videoId) return;
+        sessionState.liveChatEntries = activeMessages;
+        sessionState.liveChatBufferedCount = liveChatManager?.getStats().bufferedCount || 0;
+        liveChatSyncEngine?.setLiveChatWindow(activeMessages, { isSeek: Boolean(meta?.isSeek) });
+        radarDrawer?.setLiveChatEntries(activeMessages);
+        if (getEffectiveSourceMode() !== 'comments') {
+          syncCuratedVisuals();
+        }
+      }
     });
 
     timelineHeatmap = new TimelineHeatmap({
@@ -1181,6 +1387,15 @@
       onDeleteBookmark: (id) => {
         handleDeleteBookmark(id);
       },
+      onImportChatFile: (file) => {
+        handleImportChatFile(file);
+      },
+      onRemoveImportedChat: () => {
+        handleRemoveImportedChat();
+      },
+      onChangeChatOffset: (nextOffset) => {
+        handleChangeChatOffset(nextOffset);
+      },
       onOpenComment: (entry, opts) => {
         handleOpenComment(entry, opts);
       },
@@ -1190,6 +1405,24 @@
     });
 
     refreshVideoBookmarks(videoId);
+
+    const syncEmotesForSession = () => {
+      if (settings.emotesEnabled !== true) {
+        emoteManager.clear();
+        overlayUI?.setEmoteMap(null);
+        radarDrawer?.setEmoteMap(null);
+        return;
+      }
+      emoteManager
+        .loadForSettings(settings, getCurrentChannelName(videoId), sessionSignal)
+        .then((map) => {
+          if (sessionSignal.aborted || activeVideoId !== videoId) return;
+          overlayUI?.setEmoteMap(map);
+          radarDrawer?.setEmoteMap(map);
+        })
+        .catch(() => {});
+    };
+    syncEmotesForSession();
 
     const onDurationAvailable = () => {
       const nextDuration = readFiniteDuration(videoEl);
@@ -1212,14 +1445,23 @@
     videoEl.addEventListener('durationchange', onDurationAvailable, { signal: sessionSignal });
 
     let lastRadarSyncTickAt = 0;
+    let lastLiveChatSyncAt = 0;
     videoEl.addEventListener(
       'timeupdate',
       () => {
-        if (!radarDrawer) return;
         const now = performance.now();
-        if (now - lastRadarSyncTickAt < 300) return;
-        lastRadarSyncTickAt = now;
-        radarDrawer.updatePlaybackTime(videoEl.currentTime, { isSeek: false });
+        if (radarDrawer && now - lastRadarSyncTickAt >= 300) {
+          lastRadarSyncTickAt = now;
+          radarDrawer.updatePlaybackTime(videoEl.currentTime, { isSeek: false });
+        }
+        if (
+          liveChatManager?.hasLiveChatReplay &&
+          getEffectiveSourceMode() !== 'comments' &&
+          now - lastLiveChatSyncAt >= 750
+        ) {
+          lastLiveChatSyncAt = now;
+          liveChatManager.syncToTime(videoEl.currentTime, { isSeek: false, signal: sessionSignal });
+        }
       },
       { signal: sessionSignal }
     );
@@ -1227,12 +1469,41 @@
       'seeked',
       () => {
         lastRadarSyncTickAt = performance.now();
+        lastLiveChatSyncAt = lastRadarSyncTickAt;
         radarDrawer?.updatePlaybackTime(videoEl.currentTime, { isSeek: true });
+        if (liveChatManager?.hasLiveChatReplay && getEffectiveSourceMode() !== 'comments') {
+          liveChatManager.syncToTime(videoEl.currentTime, { isSeek: true, signal: sessionSignal });
+        }
       },
       { signal: sessionSignal }
     );
 
     logger.info('session', `Starting session for videoId=${videoId} (limit=${settings.maxCommentsToFetch || 'unlimited'}, sort=${settings.sortOrder}, replies=${settings.includeReplies})`);
+
+    liveChatManager
+      .detect(null, sessionSignal)
+      .then((hasLive) => {
+        if (sessionSignal.aborted || activeVideoId !== videoId || !hasLive) return;
+        sessionState.hasLiveChatReplay = true;
+        sessionState.liveChatBufferedCount = liveChatManager?.getStats().bufferedCount || 0;
+        sessionState.liveChatEntries = liveChatManager?.getActiveMessages() || [];
+        radarDrawer?.setSourceCapabilities({
+          hasLiveChatReplay: true,
+          hasImportedChat: sessionState.hasImportedChat
+        });
+        radarDrawer?.setLiveChatEntries(sessionState.liveChatEntries);
+        updateSourceActiveStates();
+        if (getEffectiveSourceMode() !== 'comments') {
+          liveChatSyncEngine?.setLiveChatWindow(sessionState.liveChatEntries, { isSeek: false });
+          liveChatManager?.syncToTime(videoEl.currentTime || 0, { isSeek: false, signal: sessionSignal });
+          syncCuratedVisuals();
+        }
+      })
+      .catch((err) => {
+        if (err?.name !== 'AbortError') {
+          logger.debug('live-chat', 'Detection skipped:', err?.message || err);
+        }
+      });
 
     await runCommentTask(
       (signal, dur, onProgress) =>
@@ -1313,6 +1584,7 @@
     const targetVid = ev?.detail?.endpoint?.watchEndpoint?.videoId ?? null;
     if (targetVid !== activeVideoId) {
       abortActiveFetch();
+      liveChatManager?._abortActiveFetch?.();
     }
   });
   window.addEventListener('yt-navigate-finish', () => syncWithLocation(false));
@@ -1411,11 +1683,53 @@
       return;
     }
 
+    if (prev.liveChatMaxPerSec !== settings.liveChatMaxPerSec) {
+      if (sessionState.hasImportedChat) {
+        refreshImportedChatState({ isSeek: false });
+      } else {
+        liveChatManager?.setMaxPerSec(settings.liveChatMaxPerSec);
+      }
+    }
+
     overlayUI?.updateSettings(settings);
     syncEngine?.updateSettings(settings);
+    liveChatSyncEngine?.updateSettings(settings);
+    updateSourceActiveStates();
+    if (
+      prev.sourceMode !== settings.sourceMode &&
+      getEffectiveSourceMode() !== 'comments' &&
+      liveChatManager?.hasLiveChatReplay
+    ) {
+      liveChatManager.syncToTime(activeVideoEl?.currentTime || 0, {
+        isSeek: false,
+        signal: sessionController?.signal
+      });
+    }
     syncCuratedVisuals();
     timelineHeatmap?.updateSettings(settings);
     radarDrawer?.updateSettings(settings);
+
+    const emotesChanged =
+      prev.emotesEnabled !== settings.emotesEnabled ||
+      prev.emoteAnimated !== settings.emoteAnimated ||
+      JSON.stringify(prev.emoteProviders) !== JSON.stringify(settings.emoteProviders) ||
+      JSON.stringify(prev.channelTwitchMap) !== JSON.stringify(settings.channelTwitchMap);
+    if (emotesChanged) {
+      if (settings.emotesEnabled !== true) {
+        emoteManager.clear();
+        overlayUI?.setEmoteMap(null);
+        radarDrawer?.setEmoteMap(null);
+      } else {
+        emoteManager
+          .loadForSettings(settings, getCurrentChannelName(activeVideoId), sessionController?.signal)
+          .then((map) => {
+            if (!activeVideoId) return;
+            overlayUI?.setEmoteMap(map);
+            radarDrawer?.setEmoteMap(map);
+          })
+          .catch(() => {});
+      }
+    }
   });
 
   addRuntimeMessageListener((message, _sender, sendResponse) => {
@@ -1429,6 +1743,8 @@
         channelName,
         channelMuted: isChannelMuted(channelName, settings),
         entries: undefined,
+        liveChatEntries: undefined,
+        importedChatBaseEntries: undefined,
         sampleEntries: sessionState.entries.slice(0, 8).map((e) => ({
           id: e.id,
           timestampFormatted: e.timestampFormatted,

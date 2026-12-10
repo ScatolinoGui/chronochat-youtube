@@ -31,11 +31,18 @@ Watching a 4-hour podcast, recorded livestream, concert, or lecture on YouTube w
 
 ## Features
 
-- **4 Display Modes**
+- **4 Display Modes & Unified Hybrid Feed**
   - **Pill:** Floating comment card with avatar, clickable timestamp badge, interactive Like button, pinned badge, and creator heart indicators.
   - **Live Stack:** Vertical live-chat style feed with entry animations and top fade mask.
   - **Danmaku:** Horizontal single-line comments gliding over the top safe zone without premature truncation (pauses when you pause or hover).
   - **Spotlight:** Centered subtitle banner for highlighted moments.
+  - **Source Modes (`Comments` | `Live Chat` | `Hybrid`):** On archived livestreams and premieres, switch between timestamped comments, live chat replay, or a unified hybrid feed (with active comment and Super Chat eviction protection), plus separate-stack or Danmaku layouts in Options.
+- **YouTube Live Chat Replay & Local Twitch VOD Chat Import**
+  - **Sliding-Window Live Replay (`live-chat-fetcher.js`):** Buffers `currentTime` to `currentTime + 180s` (capped at `3,000` active messages) via `/youtubei/v1/live_chat/get_live_chat_replay`, preserves YouTube custom emojis, owner/moderator/member/Super Chat highlights, recovers within 1 second after seeks, and applies density limits (`liveChatMaxPerSec`).
+  - **Local Twitch `.json` Import (`twitch-chat-parser.js`):** Load `TwitchDownloaderCLI` or array chat logs 100% locally in your browser with `O(log n)` binary slicing, minute velocity heatmap/cuts integration, and live sync offset controls (`-10s`, `-1s`, `+1s`, `+10s`, numeric input).
+- **Opt-In BTTV, FFZ & 7TV Emotes (Disabled by Default)**
+  - **Zero Background Requests Until Opt-In:** Starts with `emotesEnabled: false` and requests optional permissions (`optional_host_permissions`) only when enabled by user gesture in **Options > Extras**.
+  - **24h Local Cache & Channel Mapping:** Caches public emote sets in `chronochat_emote_cache`, supports custom YouTube channel to Twitch streamer mappings, renders safe DOM `img` elements (`no-referrer`), and draws proportional emotes and YouTube custom emojis onto `<canvas>` screenshots with text fallback.
 - **Interactive Actions & Screenshot Capture**
   - **Hover Actions (No Overlap):** Hovering any active bubble freezes its timer cleanly and reveals `View / reply to comment` and `Screenshot` actions below the text without covering the Like counter.
   - **First-Party Comment Likes:** Like or unlike comments directly from overlay cards, the expand modal, or the Radar drawer using YouTube's authenticated `SAPISIDHASH` first-party endpoint (with DOM fallback).
@@ -82,13 +89,13 @@ Since ChronoChat has **zero build steps** (`no webpack`, `no npm install`), you 
 
 ### Mozilla Firefox (121+)
 
-1. Generate the Firefox package (copies `manifest.firefox.json` as `manifest.json` inside `dist/chronochat-youtube-v2.1.0-firefox.zip`):
+1. Generate the Firefox package (copies `manifest.firefox.json` as `manifest.json` inside `dist/chronochat-youtube-v3.0.0-firefox.zip`):
    ```bash
    node scripts/pack.mjs
    ```
    *(Or temporarily swap `manifest.firefox.json` into `manifest.json` if loading straight from a folder.)*
 2. Open `about:debugging#/runtime/this-firefox` in Firefox.
-3. Click **Load Temporary Add-on...** and select `dist/chronochat-youtube-v2.1.0-firefox.zip` (or the `manifest.json` from the extracted Firefox folder).
+3. Click **Load Temporary Add-on...** and select `dist/chronochat-youtube-v3.0.0-firefox.zip` (or the `manifest.json` from the extracted Firefox folder).
 4. Open any YouTube video and test ChronoChat normally.
 
 ---
@@ -112,8 +119,8 @@ All shortcuts are customizable in **Options > Shortcuts and backup** (press `Bac
 ## Privacy & Security
 
 - **100% Local Execution:** All comment parsing, synchronization, heatmap math, peak summarization, cut exports, Pix QR generation, and Canvas screenshot rendering happen locally in your browser.
-- **Zero External Servers & Zero Tracking:** No analytics, no telemetry, no remote CDNs, and no third-party APIs.
-- **Zero API Key Required:** Comments and optional user-triggered likes run exclusively against YouTube's own first-party same-origin endpoints (`/youtubei/v1/next` and `/youtubei/v1/comment/perform_comment_action`), making it compatible with **Brave Shields** and adblockers.
+- **Zero External Servers & Zero Telemetry:** No analytics, no tracking, no remote ads, and third-party BTTV/FFZ/7TV requests stay strictly off unless explicitly enabled via `optional_host_permissions`.
+- **Zero API Key Required:** Comments, live chat replays, captions, and user-triggered likes run exclusively against YouTube's own first-party same-origin endpoints (`/youtubei/v1/next`, `/youtubei/v1/live_chat/get_live_chat_replay`, `/youtubei/v1/get_transcript`, and `/youtubei/v1/comment/perform_comment_action`), making it compatible with **Brave Shields** and adblockers.
 - **Strict XSS & MV3 CSP Compliance:** All user-generated text is rendered strictly via `textContent` and programmatic DOM APIs (`createElement` / `createElementNS`). `innerHTML` and inline scripts are forbidden across the entire codebase (see [`AGENTS.md`](AGENTS.md)).
 
 ---
@@ -124,8 +131,8 @@ Contributions are welcome. Check [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`AGEN
 
 ### Roadmap Ideas
 - [ ] Additional community language packs (ES, FR, DE, JA).
-- [ ] Optional live-chat replay alignment for archived premieres.
 - [ ] Virtualized list rendering for videos with 5,000+ timestamped entries in Radar Drawer.
+- [ ] Direct keyboard navigation between saved bookmarks across multi-part playlists.
 
 ---
 
@@ -135,7 +142,7 @@ O **ChronoChat for YouTube** sincroniza comentários com timestamps (`M:SS` até
 
 - **Sem API Key e sem etapa de build:** HTML, CSS e JavaScript ES6+ puros (Manifest V3) com suporte a **Chrome, Brave, Edge, Opera e Firefox 121+** (via `manifest.firefox.json` e `node scripts/pack.mjs`).
 - **Privacidade total:** processamento 100% local, sem servidores externos, sem rastreamento e compatível com **Brave Shields** (coleta first-party via `/youtubei/v1/next`, cache persistente em IndexedDB por 24h e proteção contra rate-limit HTTP 429).
-- **Recursos principais (v2.1.0):** 4 modos de exibição (*Pill*, *Live Stack*, *Danmaku*, *Spotlight*), curtida real e resposta direta sem áudio duplicado na nova aba, captura de print em cena do vídeo ou cartão **Clean Card** (`Escuro clean`, `Claro clean`, `Transparente PNG` em 2x, compatível com vídeos com DRM), aba **Salvos** com favoritos e anotações privadas locais (`Alt + B`, marcadores na timeline e exportação Markdown `.md`), aba **Cortes** para editores (capítulos YouTube, EDL para DaVinci Resolve/Premiere, FCP7 XML e CSV), Hype Heatmap SVG com resumo local de picos, transcrição oficial/automática sob demanda e botão **Copiar contexto para IA**, além de filtros anti-ruído, curadoria Top X e QR Code Pix local na aba de apoio.
+- **Recursos principais (v3.0.0):** 4 modos de exibição (*Pill*, *Live Stack*, *Danmaku*, *Spotlight*), replay nativo do chat ao vivo do YouTube com janela deslizante e modo **Híbrido Unificado**, importação local de chat de VOD da Twitch (`.json`) com controle de offset e velocidade na timeline, suporte opcional (opt-in, desligado por padrão) a emotes BTTV, FFZ e 7TV, curtida real e resposta direta sem áudio duplicado, captura de print em cena do vídeo ou cartão **Clean Card** (`Escuro clean`, `Claro clean`, `Transparente PNG` em 2x com emojis/emotes no canvas), aba **Salvos** com favoritos e notas privadas (`Alt + B`, marcadores na timeline e exportação `.md`), aba **Cortes** para editores (capítulos YouTube, EDL para DaVinci Resolve/Premiere, FCP7 XML e CSV), Hype Heatmap SVG com resumo local de picos, transcrição sob demanda e botão **Copiar contexto para IA**.
 
 ---
 

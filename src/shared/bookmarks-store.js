@@ -218,7 +218,13 @@ async function idbGetLastSyncAt() {
       const tx = db.transaction(BOOKMARKS_META_STORE, 'readonly');
       const store = tx.objectStore(BOOKMARKS_META_STORE);
       const req = store.get('syncState');
-      req.onsuccess = () => resolve(Number(req.result?.updatedAt) || 0);
+      req.onsuccess = () => {
+        try {
+          resolve(Number(req.result?.updatedAt) || 0);
+        } catch {
+          resolve(0);
+        }
+      };
       req.onerror = () => resolve(0);
     } catch {
       resolve(0);
@@ -275,8 +281,12 @@ async function idbDeleteBookmark(id) {
       const getReq = store.get(id);
       let existed = false;
       getReq.onsuccess = () => {
-        existed = Boolean(getReq.result);
-        store.delete(id);
+        try {
+          existed = Boolean(getReq.result);
+          store.delete(id);
+        } catch {
+          existed = false;
+        }
       };
       tx.oncomplete = () => resolve(existed);
       tx.onerror = () => resolve(false);

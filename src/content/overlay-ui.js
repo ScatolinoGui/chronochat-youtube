@@ -11,6 +11,7 @@
 
 import { findMatchingCommentBookmark } from '../shared/bookmarks-store.js';
 import { logger } from '../shared/defaults.js';
+import { renderRichTextNodes } from '../shared/emote-manager.js';
 import { t } from '../shared/i18n.js';
 import { createSvgIcon, setIconAndText } from '../shared/icons.js';
 import { sanitizeHttpsUrl, stripLeadingRedundantTimestamp } from '../shared/timestamp-parser.js';
@@ -19,6 +20,72 @@ const ROOT_ID = 'chronochat-root';
 const DANMAKU_LANE_HEIGHT = 44;
 const DANMAKU_TOP_MARGIN = 22;
 const DANMAKU_MAX_VERTICAL_RATIO = 0.62;
+
+function isRegularLiveChatEntry(entry) {
+  return entry?.source === 'live-chat' && !entry?.superChatAmount;
+}
+
+function isProtectedActiveRecord(rec) {
+  if (!rec || isRegularLiveChatEntry(rec.entry)) return false;
+  if (!Number.isFinite(rec.totalMs) || rec.totalMs <= 0) return true;
+  return rec.remainingMs > rec.totalMs * 0.5;
+}
+
+/**
+ * Pure eviction planner for unified hybrid + primary stage overlays.
+ * Protects traditional comments and Super Chats until they complete >50% of display time.
+ *
+ * @param {Array<{ key: string, entry: object, remainingMs: number, totalMs: number }>} records
+ * @param {object} incomingEntry
+ * @param {number} [maxSlots]
+ * @param {string} [displayMode]
+ * @returns {{ accept: boolean, evictKeys: string[] }}
+ */
+export function resolveUnifiedEviction(records, incomingEntry, maxSlots = 3, displayMode = 'stack') {
+  const list = Array.isArray(records) ? records : [];
+  const incomingIsRegularChat = isRegularLiveChatEntry(incomingEntry);
+
+  if (displayMode === 'pill' || displayMode === 'spotlight') {
+    if (list.length === 0) return { accept: true, evictKeys: [] };
+    if (incomingIsRegularChat && isProtectedActiveRecord(list[0])) {
+      return { accept: false, evictKeys: [] };
+    }
+    return { accept: true, evictKeys: list.map((r) => r.key) };
+  }
+
+  const cap = Math.max(1, Number(maxSlots) || 3);
+  if (list.length < cap) {
+    return { accept: true, evictKeys: [] };
+  }
+
+  const needed = list.length - (cap - 1);
+  const regularChat = [];
+  const elapsedProtected = [];
+  const protectedActive = [];
+
+  for (const rec of list) {
+    if (isRegularLiveChatEntry(rec.entry)) {
+      regularChat.push(rec);
+    } else if (!isProtectedActiveRecord(rec)) {
+      elapsedProtected.push(rec);
+    } else {
+      protectedActive.push(rec);
+    }
+  }
+
+  const eligible = incomingIsRegularChat
+    ? [...regularChat, ...elapsedProtected]
+    : [...regularChat, ...elapsedProtected, ...protectedActive];
+
+  if (eligible.length < needed) {
+    return { accept: false, evictKeys: [] };
+  }
+
+  return {
+    accept: true,
+    evictKeys: eligible.slice(0, needed).map((r) => r.key)
+  };
+}
 
 /**
  * Converts a hex color + opacity [0..1] into rgba(...) string.
@@ -307,6 +374,62 @@ function buildStylesheet() {
     .cc-badge-hype {
       color: #fde047;
       background: rgba(250, 204, 21, 0.16);
+    }
+
+    .cc-badge-chat {
+      color: var(--cc-accent, #ff3b5c);
+      background: color-mix(in srgb, var(--cc-accent, #ff3b5c) 15%, transparent);
+      border: 1px solid color-mix(in srgb, var(--cc-accent, #ff3b5c) 35%, transparent);
+    }
+    .cc-badge-owner {
+      color: #111827;
+      background: #facc15;
+    }
+    .cc-badge-mod {
+      color: #93c5fd;
+      background: rgba(59, 130, 246, 0.22);
+    }
+    .cc-badge-member {
+      color: #86efac;
+      background: rgba(34, 197, 94, 0.2);
+    }
+    .cc-badge-superchat {
+      color: #fde047;
+      background: rgba(234, 179, 8, 0.22);
+      border: 1px solid rgba(250, 204, 21, 0.45);
+    }
+
+    .cc-emoji-inline {
+      display: inline-block;
+      width: 16px;
+      height: 16px;
+      vertical-align: -3px;
+      margin: 0 1px;
+      object-fit: contain;
+    }
+
+    .cc-livechat-stage {
+      position: absolute;
+      top: 18px;
+      right: 18px;
+      max-width: min(300px, calc(100% - 36px));
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      align-items: flex-end;
+      pointer-events: none;
+      z-index: 4;
+      transition: transform 220ms cubic-bezier(0.22, 1, 0.36, 1), opacity 200ms ease;
+    }
+    .cc-livechat-stage[data-side="left"] {
+      right: auto;
+      left: 18px;
+      align-items: flex-start;
+    }
+    .cc-card.cc-card--livechat-compact {
+      padding: 7px 10px;
+      font-size: max(11px, calc(var(--cc-font-size, 13px) - 1px));
+      border-radius: 10px;
     }
 
     /* Card Text & Clamping */
@@ -655,15 +778,19 @@ export class OverlayUI {
 
     this.destroyed = false;
     this.bookmarks = [];
+    this.emoteMap = null;
     this.isVideoPaused = Boolean(videoEl?.paused);
     this.isAdActive = false;
     this.areControlsVisible = !playerEl?.classList.contains('ytp-autohide');
 
     /** @type {Map<string, { el: HTMLElement, entry: object, remainingMs: number, totalMs: number, lastTickAt: number, frozen: boolean, timerId: number | null, animation?: Animation, laneIndex?: number }>} */
     this.activeItems = new Map();
+    /** @type {Map<string, any>} */
+    this.liveChatItems = new Map();
     this.lastShownEntry = null;
     this.lastShownAt = 0;
     this.danmakuLaneFreeAt = [];
+    this.liveChatDanmakuLaneFreeAt = [];
     this.audioCtx = null;
     this._dragAbort = null;
     this._leavingTimers = new Set();
@@ -695,6 +822,9 @@ export class OverlayUI {
     this.stageEl = document.createElement('div');
     this.stageEl.className = 'cc-stage';
 
+    this.liveChatStageEl = document.createElement('div');
+    this.liveChatStageEl.className = 'cc-livechat-stage';
+
     this.danmakuLayerEl = document.createElement('div');
     this.danmakuLayerEl.className = 'cc-danmaku-layer';
 
@@ -702,6 +832,7 @@ export class OverlayUI {
     this.dragHudEl.className = 'cc-drag-hud';
 
     this.viewportEl.appendChild(this.stageEl);
+    this.viewportEl.appendChild(this.liveChatStageEl);
     this.viewportEl.appendChild(this.danmakuLayerEl);
     this.viewportEl.appendChild(this.dragHudEl);
 
@@ -743,6 +874,10 @@ export class OverlayUI {
     document.addEventListener('fullscreenchange', this._onFullscreenChange);
   }
 
+  setEmoteMap(emoteMap) {
+    this.emoteMap = emoteMap instanceof Map && emoteMap.size > 0 ? emoteMap : null;
+  }
+
   /**
    * Updates settings immediately without re-mounting or losing active items unless mode changed.
    * @param {object} nextSettings
@@ -750,11 +885,17 @@ export class OverlayUI {
   updateSettings(nextSettings) {
     if (this.destroyed) return;
     const prevMode = this.settings.displayMode;
+    const prevSource = this.settings.sourceMode;
+    const prevLiveMode = this.settings.liveChatOverlayMode;
     this.settings = nextSettings;
     this._applyThemeAndPosition();
 
-    if (prevMode !== nextSettings.displayMode) {
+    if (prevMode !== nextSettings.displayMode || prevSource !== nextSettings.sourceMode) {
       this.clearActive();
+    }
+    if (prevSource !== nextSettings.sourceMode || prevLiveMode !== nextSettings.liveChatOverlayMode) {
+      this.clearLiveChatActive();
+      this.clearLiveChatFromPrimary();
     }
     this._syncViewportVisibility();
   }
@@ -765,12 +906,14 @@ export class OverlayUI {
    */
   setVideoPaused(paused) {
     this.isVideoPaused = Boolean(paused);
-    for (const item of this.activeItems.values()) {
-      if (item.animation) {
-        if (this.isVideoPaused || item.frozen) {
-          item.animation.pause();
-        } else {
-          item.animation.play();
+    for (const mapRef of [this.activeItems, this.liveChatItems]) {
+      for (const item of mapRef.values()) {
+        if (item.animation) {
+          if (this.isVideoPaused || item.frozen) {
+            item.animation.pause();
+          } else {
+            item.animation.play();
+          }
         }
       }
     }
@@ -794,6 +937,10 @@ export class OverlayUI {
     return this.activeItems.size;
   }
 
+  getLiveChatActiveCount() {
+    return this.liveChatItems.size;
+  }
+
   /**
    * Clears all currently displayed comments immediately.
    */
@@ -805,6 +952,39 @@ export class OverlayUI {
     }
     this.activeItems.clear();
     this.danmakuLaneFreeAt = [];
+  }
+
+  clearLiveChatActive() {
+    for (const item of this.liveChatItems.values()) {
+      if (item.timerId !== null) clearInterval(item.timerId);
+      if (item.animation) item.animation.cancel();
+      item.el.remove();
+    }
+    this.liveChatItems.clear();
+    this.liveChatDanmakuLaneFreeAt = [];
+  }
+
+  clearLiveChatFromPrimary() {
+    for (const [key, item] of Array.from(this.activeItems.entries())) {
+      if (item?.entry?.source === 'live-chat') {
+        this._removeItem(key, false, this.activeItems);
+      }
+    }
+  }
+
+  canAcceptUnifiedEntry(entry, maxSlots) {
+    const mode = this.settings.displayMode || 'stack';
+    if (mode === 'danmaku') return true;
+    const snapshot = [];
+    for (const [key, rec] of this.activeItems.entries()) {
+      snapshot.push({
+        key,
+        entry: rec.entry,
+        remainingMs: rec.remainingMs,
+        totalMs: rec.totalMs
+      });
+    }
+    return resolveUnifiedEviction(snapshot, entry, maxSlots, mode).accept;
   }
 
   /**
@@ -829,6 +1009,10 @@ export class OverlayUI {
     hostStyle.setProperty('--cc-anim-speed', `${Number(s.animationSpeedMs) || 240}ms`);
 
     this.stageEl.dataset.mode = s.displayMode || 'stack';
+    const preset = s.positionPreset || 'bottom-left';
+    if (this.liveChatStageEl) {
+      this.liveChatStageEl.dataset.side = preset.endsWith('right') ? 'left' : 'right';
+    }
     this._applyPositionPreset();
   }
 
@@ -952,40 +1136,72 @@ export class OverlayUI {
    * @param {{ isHype?: boolean, isDemo?: boolean }} [meta]
    */
   showEntry(entry, durationMs, meta = {}) {
-    if (this.destroyed || !this.settings.enabled) return;
+    if (this.destroyed || !this.settings.enabled) return false;
 
-    this.lastShownEntry = entry;
-    this.lastShownAt = Date.now();
+    const isSecondaryLiveChat = Boolean(meta.isSecondaryLiveChat);
+    const targetMap = isSecondaryLiveChat ? this.liveChatItems : this.activeItems;
+    const targetStage = isSecondaryLiveChat ? this.liveChatStageEl : this.stageEl;
 
-    const mode = this.settings.displayMode || 'stack';
+    const mode = isSecondaryLiveChat
+      ? this.settings.liveChatOverlayMode === 'danmaku'
+        ? 'danmaku'
+        : 'stack'
+      : this.settings.displayMode || 'stack';
     const isHype = Boolean(meta.isHype);
 
+    if (mode === 'danmaku') {
+      if (!isSecondaryLiveChat || !this.lastShownEntry) {
+        this.lastShownEntry = entry;
+        this.lastShownAt = Date.now();
+      }
+      if (isHype) {
+        this._playHypeSound();
+      }
+      this._showDanmaku(entry, durationMs, isHype, { isSecondaryLiveChat });
+      return true;
+    }
+
+    const maxSlots = Math.max(1, Number(this.settings.maxSimultaneous) || 3);
+
+    if (!isSecondaryLiveChat) {
+      const snapshot = [];
+      for (const [key, rec] of targetMap.entries()) {
+        snapshot.push({
+          key,
+          entry: rec.entry,
+          remainingMs: rec.remainingMs,
+          totalMs: rec.totalMs
+        });
+      }
+      const plan = resolveUnifiedEviction(snapshot, entry, maxSlots, mode);
+      if (!plan.accept) {
+        return false;
+      }
+      for (const key of plan.evictKeys) {
+        this._removeItem(key, mode !== 'pill' && mode !== 'spotlight', targetMap);
+      }
+    } else {
+      while (targetMap.size >= maxSlots) {
+        const oldestKey = targetMap.keys().next().value;
+        this._removeItem(oldestKey, true, targetMap);
+      }
+    }
+
+    if (!isSecondaryLiveChat || !this.lastShownEntry) {
+      this.lastShownEntry = entry;
+      this.lastShownAt = Date.now();
+    }
     if (isHype) {
       this._playHypeSound();
     }
 
-    if (mode === 'danmaku') {
-      this._showDanmaku(entry, durationMs, isHype);
-      return;
-    }
-
-    // Pill and Spotlight show 1 card at a time; Stack trims oldest if full.
-    if (mode === 'pill' || mode === 'spotlight') {
-      this.clearActive();
-    } else if (mode === 'stack') {
-      const maxSlots = Math.max(1, Number(this.settings.maxSimultaneous) || 3);
-      while (this.activeItems.size >= maxSlots) {
-        const oldestKey = this.activeItems.keys().next().value;
-        this._removeItem(oldestKey, true);
-      }
-    }
-
-    const card = this._buildCardElement(entry, isHype, mode);
-    this.stageEl.appendChild(card);
+    const card = this._buildCardElement(entry, isHype, mode, { isSecondaryLiveChat });
+    targetStage.appendChild(card);
 
     const record = {
       el: card,
       entry,
+      map: targetMap,
       totalMs: durationMs,
       remainingMs: durationMs,
       lastTickAt: performance.now(),
@@ -993,11 +1209,64 @@ export class OverlayUI {
       timerId: null
     };
 
-    const instanceKey = `${entry.id}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
-    this.activeItems.set(instanceKey, record);
+    const instanceKey = `${isSecondaryLiveChat ? 'lc_' : ''}${entry.id}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    targetMap.set(instanceKey, record);
 
-    this._attachCardInteractions(instanceKey, record, mode);
+    this._attachCardInteractions(instanceKey, record, mode, { isSecondaryLiveChat });
     this._startExpirationTicker(instanceKey, record);
+    return true;
+  }
+
+  _renderSafeMessageBody(container, entry) {
+    const s = this.settings;
+    const activeEmotes = s.emotesEnabled && this.emoteMap?.size > 0 ? this.emoteMap : null;
+
+    if (entry?.source === 'live-chat' && Array.isArray(entry.messageRuns) && entry.messageRuns.length > 0) {
+      container.textContent = '';
+      for (const run of entry.messageRuns) {
+        if (!run) continue;
+        if (run.type === 'emoji' && run.url) {
+          const safeUrl = sanitizeHttpsUrl(run.url);
+          if (safeUrl) {
+            const img = document.createElement('img');
+            img.className = 'cc-emoji-inline';
+            img.src = safeUrl;
+            img.alt = run.label || '';
+            img.loading = 'lazy';
+            img.referrerPolicy = 'no-referrer';
+            img.addEventListener('error', () => img.replaceWith(document.createTextNode(run.label || '')));
+            container.appendChild(img);
+            continue;
+          }
+        }
+        if (run.text) {
+          if (activeEmotes) {
+            renderRichTextNodes(container, run.text, activeEmotes, { height: '1.4em', append: true });
+          } else {
+            container.appendChild(document.createTextNode(run.text));
+          }
+        }
+      }
+      return;
+    }
+
+    const rawDisplay = s.stripLeadingTimestamp !== false
+      ? stripLeadingRedundantTimestamp(entry.text || '', entry.timestampSec)
+      : (entry.lineText || entry.text || '');
+
+    const hasYoutubeEmojis =
+      Boolean(entry?.youtubeEmojis && Object.keys(entry.youtubeEmojis).length > 0) ||
+      Boolean(Array.isArray(entry?.runs) && entry.runs.some((r) => r?.type === 'emoji'));
+
+    if (activeEmotes || hasYoutubeEmojis) {
+      renderRichTextNodes(container, rawDisplay, activeEmotes, {
+        height: '1.45em',
+        runs: entry?.runs || null,
+        youtubeEmojis: entry?.youtubeEmojis || null
+      });
+    } else {
+      container.textContent = rawDisplay;
+    }
   }
 
   /**
@@ -1005,15 +1274,19 @@ export class OverlayUI {
    * @param {object} entry
    * @param {boolean} isHype
    * @param {string} mode
+   * @param {{ isSecondaryLiveChat?: boolean }} [options]
    * @returns {HTMLElement}
    */
-  _buildCardElement(entry, isHype, mode) {
+  _buildCardElement(entry, isHype, mode, options = {}) {
     const s = this.settings;
+    const isLiveChat = entry?.source === 'live-chat';
+    const isSecondary = Boolean(options.isSecondaryLiveChat);
     const card = document.createElement('article');
     const animClass = `cc-anim-${s.animationType || 'slide-up'}`;
     card.className = `cc-card ${animClass}`;
     if (isHype) card.classList.add('cc-hype');
-    if (mode === 'pill' || mode === 'stack') card.classList.add('cc-draggable');
+    if (isSecondary) card.classList.add('cc-card--livechat-compact');
+    if (!isSecondary && (mode === 'pill' || mode === 'stack')) card.classList.add('cc-draggable');
 
     const header = document.createElement('div');
     header.className = 'cc-card-header';
@@ -1051,11 +1324,46 @@ export class OverlayUI {
       const authorEl = document.createElement('span');
       authorEl.className = 'cc-author';
       authorEl.textContent = entry.author || 'Anonymous';
+      if (entry.authorColor) {
+        authorEl.style.color = entry.authorColor;
+      }
       header.appendChild(authorEl);
     }
 
     const metaRight = document.createElement('div');
     metaRight.className = 'cc-meta-right';
+
+    if (isLiveChat) {
+      const chatPill = document.createElement('span');
+      chatPill.className = 'cc-badge-pill cc-badge-chat';
+      chatPill.textContent = entry.origin === 'twitch-import'
+        ? t('importedChatBadge', {}, s.language)
+        : t('liveChatBadge', {}, s.language);
+      metaRight.appendChild(chatPill);
+
+      if (entry.superChatAmount) {
+        const scPill = document.createElement('span');
+        scPill.className = 'cc-badge-pill cc-badge-superchat';
+        scPill.textContent = entry.superChatAmount;
+        metaRight.appendChild(scPill);
+      }
+      if (entry.isOwner) {
+        const ownerPill = document.createElement('span');
+        ownerPill.className = 'cc-badge-pill cc-badge-owner';
+        ownerPill.textContent = t('liveChatOwnerBadge', {}, s.language);
+        metaRight.appendChild(ownerPill);
+      } else if (entry.isModerator) {
+        const modPill = document.createElement('span');
+        modPill.className = 'cc-badge-pill cc-badge-mod';
+        modPill.textContent = t('liveChatModBadge', {}, s.language);
+        metaRight.appendChild(modPill);
+      } else if (entry.isMember) {
+        const memPill = document.createElement('span');
+        memPill.className = 'cc-badge-pill cc-badge-member';
+        memPill.textContent = t('liveChatMemberBadge', {}, s.language);
+        metaRight.appendChild(memPill);
+      }
+    }
 
     if (s.showPinnedBadge && entry.isPinned) {
       const pin = document.createElement('span');
@@ -1074,14 +1382,14 @@ export class OverlayUI {
       metaRight.appendChild(heart);
     }
 
-    if (isHype) {
+    if (isHype && !isLiveChat) {
       const hypeBadge = document.createElement('span');
       hypeBadge.className = 'cc-badge-pill cc-badge-hype';
       setIconAndText(hypeBadge, 'flame', 'Hype', { size: 12 });
       metaRight.appendChild(hypeBadge);
     }
 
-    if (s.showLikes) {
+    if (s.showLikes && !isLiveChat) {
       metaRight.appendChild(this._createLikeButton(entry, s.language));
     }
 
@@ -1096,10 +1404,7 @@ export class OverlayUI {
 
     const textEl = document.createElement('p');
     textEl.className = 'cc-text';
-    const rawDisplay = s.stripLeadingTimestamp !== false
-      ? stripLeadingRedundantTimestamp(entry.text || '', entry.timestampSec)
-      : (entry.lineText || entry.text || '');
-    textEl.textContent = rawDisplay;
+    this._renderSafeMessageBody(textEl, entry);
     bodyWrap.appendChild(textEl);
 
     if (this._isSpoiler(entry)) {
@@ -1127,23 +1432,25 @@ export class OverlayUI {
       actionGroup.appendChild(this._createBookmarkButton(entry, s.language, { size: 12 }));
     }
 
-    const openBtn = document.createElement('button');
-    openBtn.type = 'button';
-    openBtn.className = 'cc-card-action-btn';
-    openBtn.title = t('openCommentBtn', {}, s.language);
-    openBtn.setAttribute('aria-label', openBtn.title);
-    const replySvg = createSvgIcon('reply', { size: 12 });
-    if (replySvg) openBtn.appendChild(replySvg);
-    const openLabel = document.createElement('span');
-    openLabel.textContent = t('openCommentBtn', {}, s.language);
-    openBtn.appendChild(openLabel);
-    openBtn.addEventListener('pointerdown', (ev) => ev.stopPropagation());
-    openBtn.addEventListener('click', (ev) => {
-      ev.stopPropagation();
-      ev.preventDefault();
-      this.onOpenComment?.(entry, { reply: true });
-    });
-    actionGroup.appendChild(openBtn);
+    if (!isLiveChat) {
+      const openBtn = document.createElement('button');
+      openBtn.type = 'button';
+      openBtn.className = 'cc-card-action-btn';
+      openBtn.title = t('openCommentBtn', {}, s.language);
+      openBtn.setAttribute('aria-label', openBtn.title);
+      const replySvg = createSvgIcon('reply', { size: 12 });
+      if (replySvg) openBtn.appendChild(replySvg);
+      const openLabel = document.createElement('span');
+      openLabel.textContent = t('openCommentBtn', {}, s.language);
+      openBtn.appendChild(openLabel);
+      openBtn.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+      openBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        ev.preventDefault();
+        this.onOpenComment?.(entry, { reply: true });
+      });
+      actionGroup.appendChild(openBtn);
+    }
 
     if (s.screenshotEnabled !== false) {
       const shotBtn = document.createElement('button');
@@ -1289,7 +1596,12 @@ export class OverlayUI {
    * @param {number} durationMs
    * @param {boolean} isHype
    */
-  _showDanmaku(entry, durationMs, isHype) {
+  _showDanmaku(entry, durationMs, isHype, options = {}) {
+    const isSecondaryLiveChat = Boolean(options.isSecondaryLiveChat);
+    const isLiveChat = entry?.source === 'live-chat';
+    const targetMap = isSecondaryLiveChat ? this.liveChatItems : this.activeItems;
+    const laneTracker = isSecondaryLiveChat ? this.liveChatDanmakuLaneFreeAt : this.danmakuLaneFreeAt;
+
     const playerRect = this.playerEl.getBoundingClientRect();
     const usableHeight = Math.max(80, playerRect.height * DANMAKU_MAX_VERTICAL_RATIO);
     const maxLanes = Math.max(1, Math.floor((usableHeight - DANMAKU_TOP_MARGIN) / DANMAKU_LANE_HEIGHT));
@@ -1298,17 +1610,16 @@ export class OverlayUI {
     let chosenLane = 0;
     let foundFree = false;
     for (let i = 0; i < maxLanes; i += 1) {
-      if ((this.danmakuLaneFreeAt[i] || 0) <= now) {
+      if ((laneTracker[i] || 0) <= now) {
         chosenLane = i;
         foundFree = true;
         break;
       }
     }
     if (!foundFree) {
-      // Pick the lane that frees up earliest.
       let earliestTime = Infinity;
       for (let i = 0; i < maxLanes; i += 1) {
-        const freeAt = this.danmakuLaneFreeAt[i] || 0;
+        const freeAt = laneTracker[i] || 0;
         if (freeAt < earliestTime) {
           earliestTime = freeAt;
           chosenLane = i;
@@ -1322,6 +1633,13 @@ export class OverlayUI {
     if (this._isSpoiler(entry)) itemEl.classList.add('cc-spoiler');
 
     itemEl.style.top = `${DANMAKU_TOP_MARGIN + chosenLane * DANMAKU_LANE_HEIGHT}px`;
+
+    if (isLiveChat && entry.superChatAmount) {
+      const scPill = document.createElement('span');
+      scPill.className = 'cc-badge-pill cc-badge-superchat';
+      scPill.textContent = entry.superChatAmount;
+      itemEl.appendChild(scPill);
+    }
 
     if (this.settings.showTimestampBadge !== false) {
       const tsBtn = document.createElement('button');
@@ -1339,16 +1657,17 @@ export class OverlayUI {
     if (this.settings.showAuthor) {
       const auth = document.createElement('strong');
       auth.textContent = `${entry.author}:`;
+      if (entry.authorColor) {
+        auth.style.color = entry.authorColor;
+      }
       itemEl.appendChild(auth);
     }
     const textSpan = document.createElement('span');
     textSpan.className = 'cc-danmaku-text';
-    textSpan.textContent = this.settings.stripLeadingTimestamp !== false
-      ? stripLeadingRedundantTimestamp(entry.text || '', entry.timestampSec)
-      : (entry.lineText || entry.text || '');
+    this._renderSafeMessageBody(textSpan, entry);
     itemEl.appendChild(textSpan);
 
-    if (this.settings.showLikes) {
+    if (this.settings.showLikes && !isLiveChat) {
       itemEl.appendChild(this._createLikeButton(entry, this.settings.language));
     }
 
@@ -1359,19 +1678,21 @@ export class OverlayUI {
       dmActions.appendChild(this._createBookmarkButton(entry, this.settings.language, { size: 11 }));
     }
 
-    const dmOpenBtn = document.createElement('button');
-    dmOpenBtn.type = 'button';
-    dmOpenBtn.className = 'cc-card-action-btn';
-    dmOpenBtn.title = t('openCommentBtn', {}, this.settings.language);
-    dmOpenBtn.setAttribute('aria-label', dmOpenBtn.title);
-    const dmReplySvg = createSvgIcon('reply', { size: 11 });
-    if (dmReplySvg) dmOpenBtn.appendChild(dmReplySvg);
-    dmOpenBtn.addEventListener('click', (ev) => {
-      ev.stopPropagation();
-      ev.preventDefault();
-      this.onOpenComment?.(entry, { reply: true });
-    });
-    dmActions.appendChild(dmOpenBtn);
+    if (!isLiveChat) {
+      const dmOpenBtn = document.createElement('button');
+      dmOpenBtn.type = 'button';
+      dmOpenBtn.className = 'cc-card-action-btn';
+      dmOpenBtn.title = t('openCommentBtn', {}, this.settings.language);
+      dmOpenBtn.setAttribute('aria-label', dmOpenBtn.title);
+      const dmReplySvg = createSvgIcon('reply', { size: 11 });
+      if (dmReplySvg) dmOpenBtn.appendChild(dmReplySvg);
+      dmOpenBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        ev.preventDefault();
+        this.onOpenComment?.(entry, { reply: true });
+      });
+      dmActions.appendChild(dmOpenBtn);
+    }
 
     if (this.settings.screenshotEnabled !== false) {
       const dmShotBtn = document.createElement('button');
@@ -1396,9 +1717,8 @@ export class OverlayUI {
     const travelPx = playerRect.width + itemWidth + 40;
     const travelMs = Math.max(5500, Math.min(13000, durationMs + 2800));
 
-    // Reserve lane until tail enters well past the right edge.
     const laneHoldMs = travelMs * ((itemWidth + 48) / Math.max(1, travelPx));
-    this.danmakuLaneFreeAt[chosenLane] = now + laneHoldMs;
+    laneTracker[chosenLane] = now + laneHoldMs;
 
     const animation = itemEl.animate(
       [
@@ -1416,10 +1736,11 @@ export class OverlayUI {
       animation.pause();
     }
 
-    const instanceKey = `dm_${entry.id}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
+    const instanceKey = `dm_${isSecondaryLiveChat ? 'lc_' : ''}${entry.id}_${Date.now()}_${Math.random().toString(36).slice(2, 6)}`;
     const record = {
       el: itemEl,
       entry,
+      map: targetMap,
       totalMs: travelMs,
       remainingMs: travelMs,
       lastTickAt: now,
@@ -1428,10 +1749,10 @@ export class OverlayUI {
       animation,
       laneIndex: chosenLane
     };
-    this.activeItems.set(instanceKey, record);
+    targetMap.set(instanceKey, record);
 
     animation.onfinish = () => {
-      this._removeItem(instanceKey, false);
+      this._removeItem(instanceKey, false, targetMap);
     };
 
     itemEl.addEventListener('pointerenter', () => {
@@ -1457,9 +1778,10 @@ export class OverlayUI {
    * @param {object} record
    * @param {string} mode
    */
-  _attachCardInteractions(key, record, mode) {
+  _attachCardInteractions(key, record, mode, options = {}) {
     const card = record.el;
     const fillEl = card.querySelector('.cc-freeze-fill');
+    const isSecondary = Boolean(options.isSecondaryLiveChat);
 
     card.addEventListener('pointerenter', () => {
       if (!this.settings.hoverToFreeze) return;
@@ -1479,7 +1801,7 @@ export class OverlayUI {
 
     // Drag & Drop for pill & stack, distinguishing drag (>5px) from click.
     let didDrag = false;
-    if (mode === 'pill' || mode === 'stack') {
+    if (!isSecondary && (mode === 'pill' || mode === 'stack')) {
       card.addEventListener('pointerdown', (downEv) => {
         if (downEv.button !== 0) return;
         if (
@@ -1573,9 +1895,10 @@ export class OverlayUI {
    * @param {object} record
    */
   _startExpirationTicker(key, record) {
+    const targetMap = record.map || this.activeItems;
     const fillEl = record.el.querySelector('.cc-freeze-fill');
     record.timerId = setInterval(() => {
-      if (this.destroyed || !this.activeItems.has(key)) {
+      if (this.destroyed || !targetMap.has(key)) {
         clearInterval(record.timerId);
         return;
       }
@@ -1594,7 +1917,7 @@ export class OverlayUI {
       }
 
       if (record.remainingMs <= 0) {
-        this._removeItem(key, true);
+        this._removeItem(key, true, targetMap);
       }
     }, 100);
   }
@@ -1603,16 +1926,17 @@ export class OverlayUI {
    * Removes an item smoothly (with leave animation) or immediately.
    * @param {string} key
    * @param {boolean} animate
+   * @param {Map<string, any>} [targetMap]
    */
-  _removeItem(key, animate) {
-    const record = this.activeItems.get(key);
+  _removeItem(key, animate, targetMap = this.activeItems) {
+    const record = targetMap.get(key);
     if (!record) return;
 
     if (record.timerId !== null) {
       clearInterval(record.timerId);
       record.timerId = null;
     }
-    this.activeItems.delete(key);
+    targetMap.delete(key);
 
     if (!animate || this.settings.animationType === 'none') {
       if (record.animation) record.animation.cancel();
@@ -1642,6 +1966,12 @@ export class OverlayUI {
     }
 
     if (action === 'scroll-to-comment') {
+      if (entry?.source === 'live-chat') {
+        if (this.videoEl && Number.isFinite(entry.timestampSec)) {
+          this.videoEl.currentTime = entry.timestampSec;
+        }
+        return;
+      }
       const isDemo = Boolean(entry?.isDemo) || String(entry?.commentId || entry?.id || '').startsWith('demo_');
       if (isDemo) {
         this.onDemoAction?.(entry);
@@ -1711,7 +2041,19 @@ export class OverlayUI {
 
     const body = document.createElement('p');
     body.className = 'cc-popover-fulltext';
-    body.textContent = displayFullText;
+    const activeEmotes = this.settings.emotesEnabled && this.emoteMap?.size > 0 ? this.emoteMap : null;
+    const hasYoutubeEmojis =
+      Boolean(entry?.youtubeEmojis && Object.keys(entry.youtubeEmojis).length > 0) ||
+      Boolean(Array.isArray(entry?.runs) && entry.runs.some((r) => r?.type === 'emoji'));
+    if (activeEmotes || hasYoutubeEmojis) {
+      renderRichTextNodes(body, displayFullText, activeEmotes, {
+        height: '1.45em',
+        runs: entry?.runs || entry?.messageRuns || null,
+        youtubeEmojis: entry?.youtubeEmojis || null
+      });
+    } else {
+      body.textContent = displayFullText;
+    }
 
     const lang = this.settings.language || 'pt-BR';
     const actions = document.createElement('div');
@@ -1847,6 +2189,11 @@ export class OverlayUI {
       const latest = records[records.length - 1];
       if (latest?.entry) return latest.entry;
     }
+    if (this.liveChatItems.size > 0) {
+      const records = Array.from(this.liveChatItems.values());
+      const latest = records[records.length - 1];
+      if (latest?.entry) return latest.entry;
+    }
     if (this.lastShownEntry && Date.now() - this.lastShownAt <= 10000) {
       return this.lastShownEntry;
     }
@@ -1868,6 +2215,7 @@ export class OverlayUI {
     this._leavingTimers.clear();
 
     this.clearActive();
+    this.clearLiveChatActive();
     this._classObserver?.disconnect();
     this._resizeObserver?.disconnect();
     document.removeEventListener('fullscreenchange', this._onFullscreenChange);
@@ -1877,6 +2225,9 @@ export class OverlayUI {
       this.audioCtx = null;
     }
 
+    this.lastShownEntry = null;
+    this.bookmarks = [];
+    this.emoteMap = null;
     this.hostEl?.remove();
   }
 }

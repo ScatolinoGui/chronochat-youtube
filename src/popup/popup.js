@@ -29,6 +29,9 @@ const els = {
   btnLoadMore: document.getElementById('btn-load-more'),
   btnLoadAll: document.getElementById('btn-load-all'),
   btnStop: document.getElementById('btn-stop'),
+  sourceCard: document.getElementById('source-card'),
+  labelSource: document.getElementById('label-source'),
+  sourceButtons: Array.from(document.querySelectorAll('.source-btn')),
   btnSimulate: document.getElementById('btn-simulate'),
   labelSimulate: document.getElementById('label-simulate'),
   labelMode: document.getElementById('label-mode'),
@@ -86,6 +89,12 @@ function applyLabels(lang) {
   els.btnLoadAll.textContent = t('loadAllBtn', {}, lang);
   els.btnStop.textContent = t('stopLoadingBtn', {}, lang);
   els.labelSimulate.textContent = t('simulateBalloonBtn', {}, lang);
+  els.labelSource.textContent = t('sourceModeLabel', {}, lang);
+  for (const sBtn of els.sourceButtons) {
+    const sSpan = sBtn.querySelector('.source-name');
+    const sKey = sSpan?.getAttribute('data-i18n');
+    if (sSpan && sKey) sSpan.textContent = t(sKey, {}, lang);
+  }
   els.labelMode.textContent = t('displayModeLabel', {}, lang);
 
   for (const card of els.modeCards) {
@@ -123,6 +132,10 @@ function syncControlsFromSettings(s) {
   els.btnLangPt.classList.toggle('active', s.language === 'pt-BR');
   els.btnLangEn.classList.toggle('active', s.language === 'en');
   els.toggleEnabled.checked = Boolean(s.enabled);
+
+  for (const sBtn of els.sourceButtons) {
+    sBtn.classList.toggle('active', sBtn.dataset.source === (s.sourceMode || 'comments'));
+  }
 
   for (const card of els.modeCards) {
     card.classList.toggle('active', card.dataset.mode === s.displayMode);
@@ -163,6 +176,7 @@ function renderStatus(status) {
 
   if (!status || !status.hasVideo) {
     activeChannelName = null;
+    els.sourceCard.hidden = true;
     els.statusDot.dataset.state = 'idle';
     els.statusText.textContent = t('statusNoVideo', {}, lang);
     els.youtubeTotal.hidden = true;
@@ -184,6 +198,16 @@ function renderStatus(status) {
 
   els.btnReload.disabled = Boolean(status.channelMuted);
   els.btnSimulate.disabled = Boolean(status.channelMuted || !currentSettings?.enabled);
+  els.sourceCard.hidden = !(status.hasLiveChatReplay || status.hasImportedChat);
+  for (const sBtn of els.sourceButtons) {
+    if (sBtn.dataset.source === 'live-chat') {
+      const span = sBtn.querySelector('.source-name');
+      if (span) {
+        const key = status.hasImportedChat && !status.hasLiveChatReplay ? 'sourceImportedChat' : 'sourceLiveChat';
+        span.textContent = t(key, {}, lang);
+      }
+    }
+  }
   els.statusDot.dataset.state = status.phase || 'idle';
 
   if (status.youtubeTotalText) {
@@ -221,6 +245,14 @@ function renderStatus(status) {
     els.statusText.textContent = t('statusRetrying', { waitSec: status.waitSec || 2, fetched: fmtFetched }, lang);
   } else if (status.phase === 'stopped') {
     els.statusText.textContent = t('statusStopped', { fetched: fmtFetched, timestamps: fmtValidTs }, lang);
+  } else if ((status.hasLiveChatReplay || status.hasImportedChat) && (currentSettings?.sourceMode || 'comments') === 'live-chat') {
+    const buffered = (status.liveChatBufferedCount || 0).toLocaleString(locale);
+    els.statusText.textContent = status.hasImportedChat && !status.hasLiveChatReplay
+      ? t('importedChatStats', { count: buffered }, lang)
+      : t('statusLiveChatActive', { buffered }, lang);
+  } else if ((status.hasLiveChatReplay || status.hasImportedChat) && (currentSettings?.sourceMode || 'comments') === 'hybrid') {
+    const chatCnt = (status.liveChatBufferedCount || 0).toLocaleString(locale);
+    els.statusText.textContent = t('statusHybridActive', { comments: fmtValidTs, chat: chatCnt }, lang);
   } else if (status.phase === 'ready') {
     if (topLimit > 0 && validTs > shownTs) {
       els.statusText.textContent = t('statusReadyTop', { fetched: fmtFetched, shown: fmtShownTs, valid: fmtValidTs }, lang);
@@ -292,6 +324,15 @@ async function init() {
     syncControlsFromSettings(currentSettings);
     setTimeout(refreshTabStatus, 150);
   });
+
+  for (const sBtn of els.sourceButtons) {
+    sBtn.addEventListener('click', async () => {
+      const nextSource = sBtn.dataset.source;
+      currentSettings = await saveSettings({ sourceMode: nextSource });
+      syncControlsFromSettings(currentSettings);
+      setTimeout(refreshTabStatus, 140);
+    });
+  }
 
   for (const card of els.modeCards) {
     card.addEventListener('click', async () => {

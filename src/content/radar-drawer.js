@@ -24,6 +24,7 @@ import {
   exportFcp7Xml,
   exportYouTubeChapters
 } from '../shared/cut-exporter.js';
+import { renderRichTextNodes } from '../shared/emote-manager.js';
 import { t } from '../shared/i18n.js';
 import { createSvgIcon, setIconAndText } from '../shared/icons.js';
 import { buildAiPeakPromptContext } from '../shared/peak-summarizer.js';
@@ -548,6 +549,208 @@ function buildDrawerStyles() {
       color: #94a3b8;
       font-size: 12.5px;
       padding: 28px 12px;
+    }
+
+    .cc-head-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+    .cc-import-head-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      height: 28px;
+      padding: 0 8px;
+      border-radius: 7px;
+      border: 1px solid #1e2636;
+      background: #131823;
+      color: #cbd5e1;
+      font-size: 11px;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+    }
+    .cc-import-head-btn:hover {
+      border-color: var(--cc-accent, #ff3b5c);
+      color: #eef2f8;
+    }
+    .cc-import-head-btn[hidden] {
+      display: none;
+    }
+    .cc-imported-bar {
+      flex-shrink: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      padding: 8px 12px;
+      border-bottom: 1px solid #1e2636;
+      background: #131823;
+    }
+    .cc-imported-bar[hidden] {
+      display: none;
+    }
+    .cc-imported-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      min-width: 0;
+    }
+    .cc-imported-info {
+      font-size: 11px;
+      font-weight: 600;
+      color: #cbd5e1;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      min-width: 0;
+    }
+    .cc-remove-import-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      border: 1px solid rgba(255, 59, 92, 0.35);
+      background: rgba(255, 59, 92, 0.1);
+      color: #fda4af;
+      border-radius: 6px;
+      padding: 3px 7px;
+      font-size: 10.5px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .cc-remove-import-btn:hover {
+      background: rgba(255, 59, 92, 0.22);
+      color: #ffffff;
+    }
+    .cc-offset-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+    .cc-offset-label {
+      font-size: 10.5px;
+      font-weight: 600;
+      color: #8f9bb3;
+      white-space: nowrap;
+    }
+    .cc-offset-controls {
+      display: inline-flex;
+      align-items: center;
+      gap: 3px;
+      flex-shrink: 0;
+    }
+    .cc-offset-step {
+      border: 1px solid #1e2636;
+      background: #0d111a;
+      color: #cbd5e1;
+      border-radius: 5px;
+      padding: 3px 6px;
+      font-size: 10.5px;
+      font-weight: 700;
+      cursor: pointer;
+      font-variant-numeric: tabular-nums;
+    }
+    .cc-offset-step:hover {
+      border-color: var(--cc-accent, #ff3b5c);
+      color: #ffffff;
+    }
+    .cc-offset-input {
+      width: 54px;
+      background: #0d111a;
+      color: #eef2f8;
+      border: 1px solid #1e2636;
+      border-radius: 5px;
+      padding: 3px 4px;
+      font-size: 11px;
+      font-weight: 700;
+      text-align: center;
+      font-variant-numeric: tabular-nums;
+      outline: none;
+    }
+    .cc-offset-input:focus {
+      border-color: var(--cc-accent, #ff3b5c);
+    }
+    .cc-window-hint {
+      font-size: 11px;
+      color: #8f9bb3;
+      text-align: center;
+      padding: 5px 8px;
+      border-radius: 7px;
+      background: rgba(255, 255, 255, 0.04);
+      border: 1px dashed #1e2636;
+    }
+
+    .cc-source-bar {
+      flex-shrink: 0;
+      display: grid;
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+      gap: 4px;
+      padding: 8px 12px;
+      border-bottom: 1px solid #1e2636;
+      background: #101520;
+    }
+    .cc-source-bar[hidden] {
+      display: none;
+    }
+    .cc-source-btn {
+      min-width: 0;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
+      border: 1px solid #1e2636;
+      background: #0d111a;
+      color: #8f9bb3;
+      border-radius: 7px;
+      padding: 5px 4px;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+      transition: background 140ms ease, border-color 140ms ease, color 140ms ease;
+    }
+    .cc-source-btn:hover {
+      color: #eef2f8;
+      border-color: rgba(255, 255, 255, 0.2);
+    }
+    .cc-source-btn.cc-active {
+      background: color-mix(in srgb, var(--cc-accent, #ff3b5c) 16%, #0d111a);
+      border-color: var(--cc-accent, #ff3b5c);
+      color: #eef2f8;
+    }
+
+    .cc-meta-role {
+      display: inline-flex;
+      align-items: center;
+      padding: 1px 6px;
+      border-radius: 999px;
+      font-size: 10px;
+      font-weight: 700;
+      flex-shrink: 0;
+    }
+    .cc-meta-chat {
+      color: var(--cc-accent, #ff3b5c);
+      background: color-mix(in srgb, var(--cc-accent, #ff3b5c) 15%, transparent);
+    }
+    .cc-meta-sc {
+      color: #fde047;
+      background: rgba(234, 179, 8, 0.22);
+    }
+    .cc-meta-owner {
+      color: #111827;
+      background: #facc15;
+    }
+    .cc-meta-mod {
+      color: #93c5fd;
+      background: rgba(59, 130, 246, 0.22);
     }
 
     .cc-tabs {
@@ -1186,7 +1389,10 @@ export class RadarDrawer {
     onOpenComment,
     onToggleBookmark,
     onSaveBookmark,
-    onDeleteBookmark
+    onDeleteBookmark,
+    onImportChatFile,
+    onRemoveImportedChat,
+    onChangeChatOffset
   }) {
     this.playerEl = playerEl;
     this.videoEl = videoEl;
@@ -1202,12 +1408,20 @@ export class RadarDrawer {
     this.onToggleBookmark = onToggleBookmark;
     this.onSaveBookmark = onSaveBookmark;
     this.onDeleteBookmark = onDeleteBookmark;
+    this.onImportChatFile = onImportChatFile;
+    this.onRemoveImportedChat = onRemoveImportedChat;
+    this.onChangeChatOffset = onChangeChatOffset;
 
     this.destroyed = false;
     this.drawerOpen = false;
     this.activeTab = 'comments'; // 'comments' | 'cuts' | 'saved'
     this.entries = [];
+    this.liveChatEntries = [];
+    this.hasLiveChatReplay = false;
+    this.hasImportedChat = false;
+    this.importedChatMeta = null;
     this.bookmarks = [];
+    this.emoteMap = null;
     this.savedSearchQuery = '';
     this.savedTagFilter = 'all';
     this.selectedComposerTags = new Set();
@@ -1340,6 +1554,28 @@ export class RadarDrawer {
     titleWrap.appendChild(this.titleEl);
     titleWrap.appendChild(this.countPillEl);
 
+    const headActions = document.createElement('div');
+    headActions.className = 'cc-head-actions';
+
+    this.importFileInputEl = document.createElement('input');
+    this.importFileInputEl.type = 'file';
+    this.importFileInputEl.accept = '.json,application/json';
+    this.importFileInputEl.hidden = true;
+    this.importFileInputEl.addEventListener('change', () => {
+      const file = this.importFileInputEl.files?.[0];
+      this.importFileInputEl.value = '';
+      if (file) {
+        this.onImportChatFile?.(file);
+      }
+    });
+
+    this.importHeadBtnEl = document.createElement('button');
+    this.importHeadBtnEl.type = 'button';
+    this.importHeadBtnEl.className = 'cc-import-head-btn';
+    this.importHeadBtnEl.addEventListener('click', () => {
+      this.importFileInputEl.click();
+    });
+
     const closeBtn = document.createElement('button');
     closeBtn.type = 'button';
     closeBtn.className = 'cc-close-btn';
@@ -1348,8 +1584,117 @@ export class RadarDrawer {
     if (closeSvg) closeBtn.appendChild(closeSvg);
     closeBtn.addEventListener('click', () => this.close());
 
+    headActions.appendChild(this.importFileInputEl);
+    headActions.appendChild(this.importHeadBtnEl);
+    headActions.appendChild(closeBtn);
+
     head.appendChild(titleWrap);
-    head.appendChild(closeBtn);
+    head.appendChild(headActions);
+
+    // Adaptive source selector (only shown when Live Chat Replay or imported chat exists)
+    this.sourceBarEl = document.createElement('div');
+    this.sourceBarEl.className = 'cc-source-bar';
+    this.sourceBarEl.hidden = true;
+    this.sourceButtons = {};
+    for (const [srcKey, iconName] of [
+      ['comments', 'messageSquare'],
+      ['live-chat', 'radio'],
+      ['hybrid', 'layers']
+    ]) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'cc-source-btn';
+      btn.dataset.source = srcKey;
+      btn.addEventListener('click', () => {
+        if (this.settings.sourceMode === srcKey) return;
+        this.settings = { ...this.settings, sourceMode: srcKey };
+        this._syncSourceBar();
+        this._updateCountBadges();
+        this._rebuildCuts();
+        if (this.drawerOpen && this.activeTab === 'comments') {
+          this._renderList();
+        }
+        this.onSaveSettings?.({ sourceMode: srcKey });
+      });
+      this.sourceButtons[srcKey] = { btn, iconName };
+      this.sourceBarEl.appendChild(btn);
+    }
+
+    // Imported Twitch chat metadata + sync offset controls
+    this.importedBarEl = document.createElement('div');
+    this.importedBarEl.className = 'cc-imported-bar';
+    this.importedBarEl.hidden = true;
+
+    const impTop = document.createElement('div');
+    impTop.className = 'cc-imported-top';
+    this.importedInfoEl = document.createElement('span');
+    this.importedInfoEl.className = 'cc-imported-info';
+    this.removeImportBtnEl = document.createElement('button');
+    this.removeImportBtnEl.type = 'button';
+    this.removeImportBtnEl.className = 'cc-remove-import-btn';
+    this.removeImportBtnEl.addEventListener('click', () => {
+      this.onRemoveImportedChat?.();
+    });
+    impTop.appendChild(this.importedInfoEl);
+    impTop.appendChild(this.removeImportBtnEl);
+
+    const impOffsetRow = document.createElement('div');
+    impOffsetRow.className = 'cc-offset-row';
+    this.offsetLabelEl = document.createElement('span');
+    this.offsetLabelEl.className = 'cc-offset-label';
+    const offsetCtrl = document.createElement('div');
+    offsetCtrl.className = 'cc-offset-controls';
+
+    const adjustOffsetBy = (delta) => {
+      const curr = Number(this.importedChatMeta?.offsetSec) || 0;
+      const next = curr + delta;
+      this.offsetInputEl.value = String(next);
+      this.onChangeChatOffset?.(next);
+    };
+
+    for (const [label, delta] of [['-10s', -10], ['-1s', -1]]) {
+      const stepBtn = document.createElement('button');
+      stepBtn.type = 'button';
+      stepBtn.className = 'cc-offset-step';
+      stepBtn.textContent = label;
+      stepBtn.addEventListener('click', () => adjustOffsetBy(delta));
+      offsetCtrl.appendChild(stepBtn);
+    }
+
+    this.offsetInputEl = document.createElement('input');
+    this.offsetInputEl.type = 'number';
+    this.offsetInputEl.step = '1';
+    this.offsetInputEl.className = 'cc-offset-input';
+    this.offsetInputEl.value = '0';
+    this.offsetInputEl.addEventListener('keydown', (ev) => {
+      ev.stopPropagation();
+      if (ev.key === 'Enter') {
+        const val = Math.round(Number(this.offsetInputEl.value) || 0);
+        this.offsetInputEl.value = String(val);
+        this.onChangeChatOffset?.(val);
+      }
+    });
+    this.offsetInputEl.addEventListener('change', () => {
+      const val = Math.round(Number(this.offsetInputEl.value) || 0);
+      this.offsetInputEl.value = String(val);
+      this.onChangeChatOffset?.(val);
+    });
+    offsetCtrl.appendChild(this.offsetInputEl);
+
+    for (const [label, delta] of [['+1s', 1], ['+10s', 10]]) {
+      const stepBtn = document.createElement('button');
+      stepBtn.type = 'button';
+      stepBtn.className = 'cc-offset-step';
+      stepBtn.textContent = label;
+      stepBtn.addEventListener('click', () => adjustOffsetBy(delta));
+      offsetCtrl.appendChild(stepBtn);
+    }
+
+    impOffsetRow.appendChild(this.offsetLabelEl);
+    impOffsetRow.appendChild(offsetCtrl);
+
+    this.importedBarEl.appendChild(impTop);
+    this.importedBarEl.appendChild(impOffsetRow);
 
     // Tabs row (Comments | Cuts | Saved)
     this.tabsWrapEl = document.createElement('div');
@@ -1425,7 +1770,9 @@ export class RadarDrawer {
           this.autoSyncPausedByScroll = false;
           this.onSaveSettings?.({ radarAutoSync: false });
         }
-        this._syncFilterButtons();
+        this._syncSourceBar();
+    this._syncImportedChatBar();
+    this._syncFilterButtons();
         this._renderList();
         if (this.settings.radarAutoSync && filterKey !== 'top') {
           this.syncToCurrentTime({ forceScroll: true, behavior: 'auto' });
@@ -1806,6 +2153,8 @@ export class RadarDrawer {
     this.listEl.addEventListener('scroll', () => this._closeShotPresetPopover(), { passive: true });
 
     this.drawerEl.appendChild(head);
+    this.drawerEl.appendChild(this.sourceBarEl);
+    this.drawerEl.appendChild(this.importedBarEl);
     this.drawerEl.appendChild(this.tabsWrapEl);
     this.drawerEl.appendChild(this.commentsPanelEl);
     this.drawerEl.appendChild(this.cutsPanelEl);
@@ -2030,6 +2379,101 @@ export class RadarDrawer {
    * Updates entries shown in the Radar Drawer and button badge.
    * @param {Array<object>} entries
    */
+  setSourceCapabilities({ hasLiveChatReplay = false, hasImportedChat = false, importedChatMeta = null } = {}) {
+    if (this.destroyed) return;
+    this.hasLiveChatReplay = Boolean(hasLiveChatReplay);
+    this.hasImportedChat = Boolean(hasImportedChat);
+    this.importedChatMeta = importedChatMeta || null;
+    this._syncSourceBar();
+    this._syncImportedChatBar();
+    this._updateCountBadges();
+    this._rebuildCuts();
+    if (this.drawerOpen && this.activeTab === 'comments') {
+      this._renderList();
+    }
+  }
+
+  _syncImportedChatBar() {
+    const lang = this.settings.language || 'pt-BR';
+    const locale = lang === 'en' ? 'en-US' : 'pt-BR';
+
+    if (this.importHeadBtnEl) {
+      setIconAndText(this.importHeadBtnEl, 'upload', t('importChatBtn', {}, lang), { size: 12 });
+      this.importHeadBtnEl.title = t('importChatTooltip', {}, lang);
+      this.importHeadBtnEl.hidden = Boolean(this.hasImportedChat || this.hasLiveChatReplay);
+    }
+
+    if (!this.importedBarEl) return;
+    this.importedBarEl.hidden = !this.hasImportedChat;
+    if (!this.hasImportedChat) return;
+
+    const meta = this.importedChatMeta || {};
+    const countText = Number(meta.count || 0).toLocaleString(locale);
+    const label = t('importedChatStats', { count: countText }, lang);
+    this.importedInfoEl.textContent = meta.fileName ? `${meta.fileName} (${label})` : label;
+    this.offsetLabelEl.textContent = t('importedChatSyncLabel', {}, lang);
+    setIconAndText(this.removeImportBtnEl, 'trash', t('removeImportedChatBtn', {}, lang), { size: 11 });
+    this.offsetInputEl.value = String(Math.round(Number(meta.offsetSec) || 0));
+  }
+
+  setLiveChatEntries(entries) {
+    if (this.destroyed) return;
+    this.liveChatEntries = Array.isArray(entries) ? entries : [];
+    const src = this.settings.sourceMode || 'comments';
+    if (src === 'live-chat' || src === 'hybrid') {
+      this._updateCountBadges();
+      this._rebuildCuts();
+      if (this.drawerOpen && this.activeTab === 'comments') {
+        this._renderList();
+        if (this.settings.radarAutoSync) {
+          this.syncToCurrentTime({ forceScroll: false, behavior: 'auto' });
+        }
+      }
+    }
+  }
+
+  _getActiveSourceEntries() {
+    const canLive = this.hasLiveChatReplay || this.hasImportedChat;
+    const mode = canLive ? this.settings.sourceMode || 'comments' : 'comments';
+    if (mode === 'live-chat') {
+      return this.liveChatEntries;
+    }
+    if (mode === 'hybrid') {
+      return [...this.entries, ...this.liveChatEntries].sort(
+        (a, b) => a.timestampSec - b.timestampSec || (b.likes || 0) - (a.likes || 0)
+      );
+    }
+    return this.entries;
+  }
+
+  _syncSourceBar() {
+    if (!this.sourceBarEl) return;
+    const visible = Boolean(this.hasLiveChatReplay || this.hasImportedChat);
+    this.sourceBarEl.hidden = !visible;
+    const lang = this.settings.language || 'pt-BR';
+    const activeMode = this.settings.sourceMode || 'comments';
+    const middleKey = this.hasImportedChat && !this.hasLiveChatReplay
+      ? 'sourceImportedChat'
+      : 'sourceLiveChat';
+    const labelMap = {
+      comments: 'sourceComments',
+      'live-chat': middleKey,
+      hybrid: 'sourceHybrid'
+    };
+    for (const [key, item] of Object.entries(this.sourceButtons || {})) {
+      setIconAndText(item.btn, item.iconName, t(labelMap[key], {}, lang), { size: 12 });
+      item.btn.classList.toggle('cc-active', key === activeMode);
+    }
+  }
+
+  setEmoteMap(emoteMap) {
+    if (this.destroyed) return;
+    this.emoteMap = emoteMap instanceof Map && emoteMap.size > 0 ? emoteMap : null;
+    if (this.drawerOpen && this.activeTab === 'comments') {
+      this._renderList();
+    }
+  }
+
   setEntries(entries) {
     if (this.destroyed) return;
     this.entries = Array.isArray(entries) ? entries : [];
@@ -2055,6 +2499,12 @@ export class RadarDrawer {
     if (!this.settings.quickTimestampBtnEnabled || !this.settings.enabled) {
       this._removeQuickButtons();
     }
+    const sourceChanged = prev.sourceMode !== nextSettings.sourceMode;
+    if (sourceChanged) {
+      this._syncSourceBar();
+      this._updateCountBadges();
+      this._rebuildCuts();
+    }
     const cutsChanged =
       prev.editorTopCount !== nextSettings.editorTopCount ||
       prev.editorPreRollSec !== nextSettings.editorPreRollSec ||
@@ -2073,6 +2523,7 @@ export class RadarDrawer {
         this._renderSavedList();
       } else {
         const needsRebuild =
+          sourceChanged ||
           this.renderedRows.length === 0 ||
           prev.language !== nextSettings.language ||
           prev.screenshotEnabled !== nextSettings.screenshotEnabled;
@@ -2202,6 +2653,8 @@ export class RadarDrawer {
     setIconAndText(this.btnExportXml, 'download', t('editorXmlBtn', {}, lang), { size: 13 });
     setIconAndText(this.btnExportCsv, 'download', t('editorCsvBtn', {}, lang), { size: 13 });
 
+    this._syncSourceBar();
+    this._syncImportedChatBar();
     this._syncFilterButtons();
     this._syncButtonVisibility();
     this._refreshQuickButtonLabels();
@@ -2230,6 +2683,8 @@ export class RadarDrawer {
       this.activeFilter = 'chrono';
     }
 
+    this._syncSourceBar();
+    this._syncImportedChatBar();
     this._syncFilterButtons();
     this.onSaveSettings?.({ radarAutoSync: nextSync });
 
@@ -2272,7 +2727,7 @@ export class RadarDrawer {
   }
 
   _updateCountBadges() {
-    const count = this.entries.length;
+    const count = this._getActiveSourceEntries().length;
     this.countPillEl.textContent = String(count);
 
     if (this.playerBtnBadgeEl) {
@@ -2500,7 +2955,7 @@ export class RadarDrawer {
   }
 
   _getFilteredEntries() {
-    let list = [...this.entries];
+    let list = [...this._getActiveSourceEntries()];
 
     if (this.activeFilter === 'hearted') {
       list = list.filter((e) => e.isCreatorHearted);
@@ -2531,12 +2986,12 @@ export class RadarDrawer {
       this.listEl.removeChild(this.listEl.firstChild);
     }
 
-    const items = this._getFilteredEntries();
-    this.renderedItems = items;
+    const allItems = this._getFilteredEntries();
     this.renderedRows = [];
     this.activeRenderedIndex = -1;
 
-    if (items.length === 0) {
+    if (allItems.length === 0) {
+      this.renderedItems = [];
       const empty = document.createElement('div');
       empty.className = 'cc-empty';
       empty.textContent = t('radarEmpty', {}, this.settings.language);
@@ -2551,7 +3006,35 @@ export class RadarDrawer {
     this.lastVideoTimeSec = currentTimeSec;
     const lang = this.settings.language || 'pt-BR';
 
+    const MAX_RADAR_DOM_ITEMS = 350;
+    let items = allItems;
+    let isWindowed = false;
+    if (allItems.length > MAX_RADAR_DOM_ITEMS) {
+      isWindowed = true;
+      if (!this.searchQuery && this.activeFilter !== 'top') {
+        const anchorIdx = findActiveTimelineIndex(allItems, currentTimeSec, 1.5);
+        const start = Math.max(0, anchorIdx - 100);
+        const end = Math.min(allItems.length, start + MAX_RADAR_DOM_ITEMS);
+        const adjustedStart = Math.max(0, end - MAX_RADAR_DOM_ITEMS);
+        items = allItems.slice(adjustedStart, end);
+      } else {
+        items = allItems.slice(0, MAX_RADAR_DOM_ITEMS);
+      }
+    }
+    this.renderedItems = items;
+
     const frag = document.createDocumentFragment();
+    if (isWindowed) {
+      const hint = document.createElement('div');
+      hint.className = 'cc-window-hint';
+      const locale = lang === 'en' ? 'en-US' : 'pt-BR';
+      hint.textContent = t(
+        'radarLargeListHint',
+        { shown: items.length.toLocaleString(locale), total: allItems.length.toLocaleString(locale) },
+        lang
+      );
+      frag.appendChild(hint);
+    }
     for (const entry of items) {
       const card = document.createElement('div');
       card.setAttribute('role', 'button');
@@ -2579,23 +3062,54 @@ export class RadarDrawer {
       const author = document.createElement('span');
       author.className = 'cc-item-author';
       author.textContent = entry.author || 'Anonymous';
+      if (entry.authorColor) {
+        author.style.color = entry.authorColor;
+      }
 
       const meta = document.createElement('span');
       meta.className = 'cc-item-meta';
-      if (entry.isPinned) {
-        const pinSvg = createSvgIcon('pin', { size: 12 });
-        if (pinSvg) meta.appendChild(pinSvg);
-      }
-      if (entry.isCreatorHearted) {
-        const heartWrap = document.createElement('span');
-        heartWrap.className = 'cc-meta-chip cc-meta-heart';
-        const heartSvg = createSvgIcon('heart', { size: 12 });
-        if (heartSvg) heartWrap.appendChild(heartSvg);
-        meta.appendChild(heartWrap);
-      }
+      const isLiveChat = entry.source === 'live-chat';
+      if (isLiveChat) {
+        const chatTag = document.createElement('span');
+        chatTag.className = 'cc-meta-role cc-meta-chat';
+        chatTag.textContent = entry.origin === 'twitch-import'
+          ? t('importedChatBadge', {}, lang)
+          : t('liveChatBadge', {}, lang);
+        meta.appendChild(chatTag);
 
-      const likeBtn = this._createRadarLikeBtn(entry, lang);
-      meta.appendChild(likeBtn);
+        if (entry.superChatAmount) {
+          const scTag = document.createElement('span');
+          scTag.className = 'cc-meta-role cc-meta-sc';
+          scTag.textContent = entry.superChatAmount;
+          meta.appendChild(scTag);
+        }
+        if (entry.isOwner) {
+          const ownerTag = document.createElement('span');
+          ownerTag.className = 'cc-meta-role cc-meta-owner';
+          ownerTag.textContent = t('liveChatOwnerBadge', {}, lang);
+          meta.appendChild(ownerTag);
+        } else if (entry.isModerator) {
+          const modTag = document.createElement('span');
+          modTag.className = 'cc-meta-role cc-meta-mod';
+          modTag.textContent = t('liveChatModBadge', {}, lang);
+          meta.appendChild(modTag);
+        }
+      } else {
+        if (entry.isPinned) {
+          const pinSvg = createSvgIcon('pin', { size: 12 });
+          if (pinSvg) meta.appendChild(pinSvg);
+        }
+        if (entry.isCreatorHearted) {
+          const heartWrap = document.createElement('span');
+          heartWrap.className = 'cc-meta-chip cc-meta-heart';
+          const heartSvg = createSvgIcon('heart', { size: 12 });
+          if (heartSvg) heartWrap.appendChild(heartSvg);
+          meta.appendChild(heartWrap);
+        }
+
+        const likeBtn = this._createRadarLikeBtn(entry, lang);
+        meta.appendChild(likeBtn);
+      }
 
       top.appendChild(time);
       top.appendChild(author);
@@ -2608,7 +3122,20 @@ export class RadarDrawer {
         body.classList.add('cc-blur');
         body.title = t('spoilerHiddenText', {}, lang);
       }
-      body.textContent = entry.text || '';
+      const activeEmotes = this.settings.emotesEnabled && this.emoteMap?.size > 0 ? this.emoteMap : null;
+      const hasYoutubeEmojis =
+        Boolean(entry?.youtubeEmojis && Object.keys(entry.youtubeEmojis).length > 0) ||
+        Boolean(Array.isArray(entry?.runs) && entry.runs.some((r) => r?.type === 'emoji'));
+
+      if (activeEmotes || hasYoutubeEmojis) {
+        renderRichTextNodes(body, entry.text || '', activeEmotes, {
+          height: '1.35em',
+          runs: entry?.runs || entry?.messageRuns || null,
+          youtubeEmojis: entry?.youtubeEmojis || null
+        });
+      } else {
+        body.textContent = entry.text || '';
+      }
 
       const foot = document.createElement('div');
       foot.className = 'cc-item-foot';
@@ -2616,17 +3143,19 @@ export class RadarDrawer {
       const bmBtn = this._createRadarBookmarkBtn(entry, lang);
       foot.appendChild(bmBtn);
 
-      const replyBtn = document.createElement('button');
-      replyBtn.type = 'button';
-      replyBtn.className = 'cc-item-action-btn';
-      replyBtn.title = t('openCommentBtn', {}, lang);
-      replyBtn.setAttribute('aria-label', t('openCommentBtn', {}, lang));
-      setIconAndText(replyBtn, 'reply', t('replyBtnShort', {}, lang), { size: 11 });
-      replyBtn.addEventListener('click', (ev) => {
-        ev.stopPropagation();
-        this.onOpenComment?.(entry, { reply: true });
-      });
-      foot.appendChild(replyBtn);
+      if (!isLiveChat) {
+        const replyBtn = document.createElement('button');
+        replyBtn.type = 'button';
+        replyBtn.className = 'cc-item-action-btn';
+        replyBtn.title = t('openCommentBtn', {}, lang);
+        replyBtn.setAttribute('aria-label', t('openCommentBtn', {}, lang));
+        setIconAndText(replyBtn, 'reply', t('replyBtnShort', {}, lang), { size: 11 });
+        replyBtn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          this.onOpenComment?.(entry, { reply: true });
+        });
+        foot.appendChild(replyBtn);
+      }
 
       if (this.settings.screenshotEnabled !== false) {
         const split = document.createElement('div');
@@ -3188,7 +3717,7 @@ export class RadarDrawer {
       ? this.videoEl.duration
       : null;
 
-    const detected = detectHighlightCuts(this.entries, {
+    const detected = detectHighlightCuts(this._getActiveSourceEntries(), {
       peakWindowSec: this.settings.editorPeakWindowSec || 25,
       minPeakGapSec: this.settings.editorMinPeakGapSec || 60,
       topCount: this.settings.editorTopCount || 20,
@@ -3490,5 +4019,13 @@ export class RadarDrawer {
     this._removeQuickButtons();
     this.hostEl?.remove();
     this.entries = [];
+    this.liveChatEntries = [];
+    this.renderedItems = [];
+    this.renderedRows = [];
+    this.cuts = [];
+    this.cutOverrides.clear();
+    this.bookmarks = [];
+    this.importedChatMeta = null;
+    this.emoteMap = null;
   }
 }

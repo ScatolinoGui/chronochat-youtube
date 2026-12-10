@@ -178,56 +178,76 @@ export function detectHighlightCuts(entries, options = {}) {
 
   const halfWindow = peakWindowSec / 2;
   const candidates = [];
+  const isLargeDataset = sorted.length > 2500;
   let left = 0;
   let right = 0;
+  let runTotalLikes = 0;
+  let runHeartedCount = 0;
+  let runPinnedCount = 0;
+  let lastBucketSec = -1;
 
   for (let i = 0; i < sorted.length; i += 1) {
     const centerSec = sorted[i].timestampSec;
     if (i > 0 && centerSec === sorted[i - 1].timestampSec) {
       continue;
     }
+    // Step at 1-second resolution for dense chat logs so O(N) sliding window stays fast.
+    if (isLargeDataset) {
+      const bucketSec = Math.floor(centerSec);
+      if (bucketSec === lastBucketSec) continue;
+      lastBucketSec = bucketSec;
+    }
 
     while (left < sorted.length && sorted[left].timestampSec < centerSec - halfWindow) {
+      const removed = sorted[left];
+      runTotalLikes -= Math.max(0, Number(removed.likes) || 0);
+      if (removed.isCreatorHearted) runHeartedCount -= 1;
+      if (removed.isPinned) runPinnedCount -= 1;
       left += 1;
     }
     while (right < sorted.length && sorted[right].timestampSec <= centerSec + halfWindow) {
+      const added = sorted[right];
+      runTotalLikes += Math.max(0, Number(added.likes) || 0);
+      if (added.isCreatorHearted) runHeartedCount += 1;
+      if (added.isPinned) runPinnedCount += 1;
       right += 1;
     }
 
-    const cluster = sorted.slice(left, right);
-    if (cluster.length === 0) continue;
-
-    let totalLikes = 0;
-    let heartedCount = 0;
-    let pinnedCount = 0;
-    const rankedCluster = [...cluster].sort((a, b) => {
-      const diff = entryWeight(b) - entryWeight(a);
-      if (diff !== 0) return diff;
-      return (b.likes || 0) - (a.likes || 0);
-    });
-
-    for (const item of cluster) {
-      totalLikes += Math.max(0, Number(item.likes) || 0);
-      if (item.isCreatorHearted) heartedCount += 1;
-      if (item.isPinned) pinnedCount += 1;
-    }
+    const clusterLen = right - left;
+    if (clusterLen <= 0) continue;
 
     const score =
       Math.round(
-        (cluster.length * 2 +
-          Math.log10(1 + totalLikes) * 3 +
-          heartedCount * 4 +
-          pinnedCount * 5) *
+        (clusterLen * 2 +
+          Math.log10(1 + Math.max(0, runTotalLikes)) * 3 +
+          runHeartedCount * 4 +
+          runPinnedCount * 5) *
           10
       ) / 10;
 
-    const anchor = rankedCluster[0];
+    let anchorTimestamp = sorted[i].timestampSec;
+    if (!isLargeDataset) {
+      let bestWeight = -Infinity;
+      let bestLikes = -Infinity;
+      for (let k = left; k < right; k += 1) {
+        const item = sorted[k];
+        const w = entryWeight(item);
+        const l = item.likes || 0;
+        if (w > bestWeight || (w === bestWeight && l > bestLikes)) {
+          bestWeight = w;
+          bestLikes = l;
+          anchorTimestamp = item.timestampSec;
+        }
+      }
+    }
+
     candidates.push({
-      timestampSec: anchor.timestampSec,
+      timestampSec: anchorTimestamp,
+      left,
+      right,
       score,
-      commentCount: cluster.length,
-      totalLikes,
-      rankedCluster
+      commentCount: clusterLen,
+      totalLikes: Math.max(0, runTotalLikes)
     });
   }
 
@@ -251,13 +271,19 @@ export function detectHighlightCuts(entries, options = {}) {
   }
 
   return picked.map((p, idx) => {
+    const rankedCluster = sorted.slice(p.left, p.right).sort((a, b) => {
+      const diff = entryWeight(b) - entryWeight(a);
+      if (diff !== 0) return diff;
+      return (b.likes || 0) - (a.likes || 0);
+    });
+
     const inSec = Math.max(0, Math.round(p.timestampSec - preRollSec));
     const rawOut = Math.round(p.timestampSec + postRollSec);
     const outSec = finiteDuration !== null
       ? Math.min(Math.round(finiteDuration), Math.max(inSec + 1, rawOut))
       : Math.max(inSec + 1, rawOut);
 
-    const topComments = p.rankedCluster.slice(0, 3).map((c) => ({
+    const topComments = rankedCluster.slice(0, 3).map((c) => ({
       id: c.id,
       author: c.author || 'Anonymous',
       likes: c.likes || 0,
@@ -278,7 +304,7 @@ export function detectHighlightCuts(entries, options = {}) {
       score: p.score,
       commentCount: p.commentCount,
       totalLikes: p.totalLikes,
-      suggestedTitle: buildSuggestedCutTitle(p.rankedCluster[0], p.timestampSec),
+      suggestedTitle: buildSuggestedCutTitle(rankedCluster[0], p.timestampSec),
       topComments
     };
   });

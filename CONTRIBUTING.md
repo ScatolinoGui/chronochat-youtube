@@ -25,7 +25,7 @@ Before writing code, please read [`AGENTS.md`](AGENTS.md) for the project's mand
    git clone https://github.com/ScatolinoGui/chronochat-youtube.git
    ```
 2. **Chromium:** Open `chrome://extensions` (or `brave://extensions` / `edge://extensions`), enable **Developer mode**, and click **Load unpacked** pointing to the repository root.
-3. **Firefox:** Run `node scripts/pack.mjs`, open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on...**, and select `dist/chronochat-youtube-v2.0.0-firefox.zip` (generated from `manifest.firefox.json`).
+3. **Firefox:** Run `node scripts/pack.mjs`, open `about:debugging#/runtime/this-firefox`, click **Load Temporary Add-on...**, and select `dist/chronochat-youtube-v3.0.0-firefox.zip` (generated from `manifest.firefox.json`).
 4. Make your edits in `src/`.
 5. Reload the extension and refresh your YouTube watch tab.
 6. Enable **Debug Mode (Console F12)** in the popup or options page to inspect `[ChronoChat:*]` logs.

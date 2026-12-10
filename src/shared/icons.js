@@ -160,6 +160,23 @@ const ICON_SHAPES = Object.freeze({
   ],
   chevronDown: [
     ['polyline', { points: '6 9 12 15 18 9' }]
+  ],
+  radio: [
+    ['circle', { cx: '12', cy: '12', r: '2' }],
+    ['path', { d: 'M16.24 7.76a6 6 0 0 1 0 8.49' }],
+    ['path', { d: 'M7.76 16.24a6 6 0 0 1 0-8.49' }],
+    ['path', { d: 'M19.07 4.93a10 10 0 0 1 0 14.14' }],
+    ['path', { d: 'M4.93 19.07a10 10 0 0 1 0-14.14' }]
+  ],
+  layers: [
+    ['polygon', { points: '12 2 2 7 12 12 22 7 12 2' }],
+    ['polyline', { points: '2 17 12 22 22 17' }],
+    ['polyline', { points: '2 12 12 17 22 12' }]
+  ],
+  upload: [
+    ['path', { d: 'M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4' }],
+    ['polyline', { points: '17 8 12 3 7 8' }],
+    ['line', { x1: '12', y1: '3', x2: '12', y2: '15' }]
   ]
 });
 

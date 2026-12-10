@@ -227,6 +227,40 @@ body {
   color: #cbd5e1;
 }
 
+.source-segmented {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 5px;
+}
+.source-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-width: 0;
+  padding: 6px 5px;
+  border-radius: 8px;
+  border: 1px solid var(--cc-border);
+  background: var(--cc-surface-2);
+  color: var(--cc-muted);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  transition: border-color 140ms ease, background 140ms ease, color 140ms ease;
+}
+.source-btn:hover {
+  color: var(--cc-text);
+  border-color: rgba(255, 255, 255, 0.22);
+}
+.source-btn.active {
+  color: var(--cc-text);
+  border-color: var(--cc-accent);
+  background: rgba(255, 59, 92, 0.14);
+}
+
 .btn-mini {
   display: inline-flex;
   align-items: center;

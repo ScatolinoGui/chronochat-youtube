@@ -5,10 +5,12 @@
  */
 
 import { logger, SCREENSHOT_CARD_THEMES, SCREENSHOT_MODES } from '../shared/defaults.js';
+import { isAllowedInlineAssetUrl, tokenizeRichComment } from '../shared/emote-manager.js';
 import { t } from '../shared/i18n.js';
 import { formatTimestamp, sanitizeHttpsUrl, stripLeadingRedundantTimestamp } from '../shared/timestamp-parser.js';
 
 const AVATAR_TIMEOUT_MS = 1200;
+const INLINE_ASSET_TIMEOUT_MS = 2500;
 
 const CLEAN_CARD_PALETTES = Object.freeze({
   dark: Object.freeze({
@@ -277,19 +279,17 @@ function clipTextToWidth(ctx, text, maxWidth) {
   return `${clipped}...`;
 }
 
-/**
- * Loads an avatar URL with crossOrigin='anonymous' so Canvas export is never tainted.
- */
-function loadCorsSafeAvatar(avatarUrl) {
-  const safeUrl = sanitizeHttpsUrl(avatarUrl);
-  if (!safeUrl || typeof Image === 'undefined') {
+function loadImageElement(srcUrl, { crossOrigin = null, timeoutMs = INLINE_ASSET_TIMEOUT_MS } = {}) {
+  if (!srcUrl || typeof Image === 'undefined') {
     return Promise.resolve(null);
   }
 
   return new Promise((resolve) => {
     let settled = false;
     const img = new Image();
-    img.crossOrigin = 'anonymous';
+    if (crossOrigin) {
+      img.crossOrigin = crossOrigin;
+    }
     img.referrerPolicy = 'no-referrer';
 
     const finish = (result) => {
@@ -301,11 +301,210 @@ function loadCorsSafeAvatar(avatarUrl) {
       resolve(result);
     };
 
-    const timer = setTimeout(() => finish(null), AVATAR_TIMEOUT_MS);
-    img.onload = () => finish(img.naturalWidth > 0 ? img : null);
+    const timer = setTimeout(() => finish(null), timeoutMs);
+    img.onload = () => finish((img.naturalWidth || img.width) > 0 ? img : null);
     img.onerror = () => finish(null);
-    img.src = safeUrl;
+    img.src = srcUrl;
   });
+}
+
+/**
+ * Loads an inline asset for Canvas 2D safely without hitting Chromium's non-CORS image cache collision.
+ * Primary path: CORS fetch -> Blob -> ObjectURL (returned revoker must be called in finally).
+ * Fallback path: crossOrigin='anonymous' Image element with optional harmless cache bypass.
+ */
+export async function loadInlineAssetForCanvas(
+  rawUrl,
+  { timeoutMs = INLINE_ASSET_TIMEOUT_MS, fetchFn = null, allowFn = isAllowedInlineAssetUrl } = {}
+) {
+  const safeUrl = allowFn(rawUrl);
+  if (!safeUrl) {
+    return { img: null, revoke: null };
+  }
+
+  const requester = typeof fetchFn === 'function'
+    ? fetchFn
+    : typeof globalThis.fetch === 'function'
+      ? (...args) => globalThis.fetch(...args)
+      : null;
+
+  if (requester && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function') {
+    const controller = typeof AbortController !== 'undefined' ? new AbortController() : null;
+    const timer = setTimeout(() => controller?.abort(), timeoutMs);
+    try {
+      const res = await requester(safeUrl, {
+        mode: 'cors',
+        credentials: 'omit',
+        cache: 'no-store',
+        ...(controller ? { signal: controller.signal } : {})
+      });
+      if (res && res.ok) {
+        const blob = await res.blob();
+        const objectUrl = URL.createObjectURL(blob);
+        const img = typeof Image !== 'undefined'
+          ? await loadImageElement(objectUrl, { timeoutMs })
+          : typeof createImageBitmap === 'function'
+            ? await createImageBitmap(blob).catch(() => null)
+            : null;
+        if (img) {
+          return {
+            img,
+            revoke: () => {
+              try {
+                URL.revokeObjectURL(objectUrl);
+              } catch {
+                // Ignore revoke cleanup errors.
+              }
+            }
+          };
+        }
+        try {
+          URL.revokeObjectURL(objectUrl);
+        } catch {
+          // Ignore revoke cleanup errors.
+        }
+      }
+    } catch {
+      // Fall through to crossOrigin Image fallback.
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  // Fallback Image with crossOrigin='anonymous' (append cache-buster only when safe non-signed CDN).
+  let fallbackUrl = safeUrl;
+  try {
+    const parsed = new URL(safeUrl);
+    if (parsed.hostname !== 'yt3.ggpht.com' && !parsed.searchParams.has('cc_cors')) {
+      parsed.searchParams.set('cc_cors', '1');
+      fallbackUrl = parsed.toString();
+    }
+  } catch {
+    fallbackUrl = safeUrl;
+  }
+
+  const fallbackImg = await loadImageElement(fallbackUrl, {
+    crossOrigin: 'anonymous',
+    timeoutMs
+  });
+  return { img: fallbackImg, revoke: null };
+}
+
+function loadCorsSafeAvatar(avatarUrl) {
+  return loadImageElement(sanitizeHttpsUrl(avatarUrl), {
+    crossOrigin: 'anonymous',
+    timeoutMs: AVATAR_TIMEOUT_MS
+  });
+}
+
+/**
+ * Tokenizes, preloads inline YouTube emojis + BTTV/FFZ/7TV emotes, and wraps mixed lines
+ * preserving real aspect ratios and falling back to plain text on failed loads.
+ */
+export async function prepareRichCanvasLines(
+  ctx,
+  text,
+  emoteMap,
+  maxWidth,
+  fontSizePx,
+  maxLines = 8,
+  options = {}
+) {
+  const plainLines = wrapCanvasText((str) => ctx.measureText(str).width, text, maxWidth, maxLines);
+  const entry = options.entry || null;
+
+  const tokens = tokenizeRichComment({
+    text,
+    runs: entry?.runs || entry?.messageRuns || options.runs || null,
+    youtubeEmojis: entry?.youtubeEmojis || options.youtubeEmojis || null,
+    emoteMap
+  });
+
+  const emoteTokens = tokens.filter((t) => t.type === 'emote');
+  if (emoteTokens.length === 0) {
+    return { bodyLines: plainLines, richLines: null, revokers: [] };
+  }
+
+  const uniqueUrls = Array.from(new Set(emoteTokens.map((t) => t.url)));
+  const imgMap = new Map();
+  const revokers = [];
+
+  const assetLoader = typeof options.assetLoader === 'function'
+    ? options.assetLoader
+    : (url) => loadInlineAssetForCanvas(url, { timeoutMs: INLINE_ASSET_TIMEOUT_MS, fetchFn: options.fetchFn });
+
+  const settled = await Promise.allSettled(
+    uniqueUrls.map(async (url) => {
+      const loaded = await assetLoader(url);
+      if (loaded?.img) {
+        imgMap.set(url, loaded.img);
+      }
+      if (typeof loaded?.revoke === 'function') {
+        revokers.push(loaded.revoke);
+      }
+    })
+  );
+  void settled;
+
+  if (imgMap.size === 0) {
+    return { bodyLines: plainLines, richLines: null, revokers };
+  }
+
+  const drawHeight = Math.round(fontSizePx * 1.32);
+  const segList = [];
+  for (const tok of tokens) {
+    if (tok.type === 'text') {
+      const chunks = tok.value.split(/(\r?\n|\s+)/);
+      for (const ch of chunks) {
+        if (!ch) continue;
+        if (ch === '\n' || ch === '\r\n') {
+          segList.push({ type: 'newline' });
+        } else {
+          segList.push({ type: 'text', value: ch, width: ctx.measureText(ch).width });
+        }
+      }
+    } else {
+      const img = imgMap.get(tok.url);
+      if (img) {
+        const natW = Number(img.naturalWidth || img.width) || drawHeight;
+        const natH = Math.max(1, Number(img.naturalHeight || img.height) || drawHeight);
+        const aspect = natW / natH;
+        const w = Math.min(
+          Math.round(drawHeight * 2.5),
+          Math.max(Math.round(drawHeight * 0.5), Math.round(drawHeight * aspect))
+        );
+        segList.push({ type: 'emote', name: tok.name, img, width: w, height: drawHeight });
+      } else {
+        segList.push({ type: 'text', value: tok.name, width: ctx.measureText(tok.name).width });
+      }
+    }
+  }
+
+  const lines = [[]];
+  let currW = 0;
+  const limitW = Math.max(40, maxWidth);
+
+  for (const seg of segList) {
+    if (seg.type === 'newline') {
+      if (lines.length >= maxLines) break;
+      lines.push([]);
+      currW = 0;
+      continue;
+    }
+    const isSpace = seg.type === 'text' && /^\s+$/.test(seg.value);
+    if (currW === 0 && isSpace) continue;
+
+    if (currW > 0 && currW + seg.width > limitW) {
+      if (lines.length >= maxLines) break;
+      lines.push([]);
+      currW = 0;
+      if (isSpace) continue;
+    }
+    lines[lines.length - 1].push(seg);
+    currW += seg.width;
+  }
+
+  return { bodyLines: plainLines, richLines: lines, revokers };
 }
 
 function drawVectorHeart(ctx, cx, cy, size, color) {
@@ -438,6 +637,7 @@ function drawCommentCardBody({
   padY,
   scale,
   bodyLines,
+  richLines,
   lineHeight,
   fontSizePx,
   fontFamily,
@@ -580,9 +780,26 @@ function drawCommentCardBody({
   ctx.fillStyle = textColor;
   ctx.textBaseline = 'top';
   let textY = y + padY + headerHeight;
-  for (const line of bodyLines) {
-    ctx.fillText(line, x + padX, textY);
-    textY += lineHeight;
+  if (Array.isArray(richLines) && richLines.length > 0) {
+    for (const segs of richLines) {
+      let drawX = x + padX;
+      for (const seg of segs) {
+        if (seg.type === 'emote' && seg.img) {
+          const imgY = textY + Math.max(0, Math.round((lineHeight - seg.height) / 2) - 1);
+          ctx.drawImage(seg.img, drawX, imgY, seg.width, seg.height);
+          drawX += seg.width;
+        } else if (seg.type === 'text' && seg.value) {
+          ctx.fillText(seg.value, drawX, textY);
+          drawX += seg.width;
+        }
+      }
+      textY += lineHeight;
+    }
+  } else {
+    for (const line of bodyLines) {
+      ctx.fillText(line, x + padX, textY);
+      textY += lineHeight;
+    }
   }
   ctx.restore();
 }
@@ -596,7 +813,7 @@ function drawCommentCardBody({
  * @param {{ title?: string, channelName?: string }} [videoMeta]
  * @returns {Promise<{ canvas: HTMLCanvasElement, width: number, height: number, cardTheme: string }>}
  */
-export async function renderCleanCommentCard(entry, settings = {}, videoMeta = {}) {
+export async function renderCleanCommentCard(entry, settings = {}, videoMeta = {}, emoteMap = null) {
   const deviceScale = Math.min(3, Math.max(1, Number(settings?.screenshotCardScale) || 2));
   const rawTheme = settings?.screenshotCardTheme;
   const cardTheme = SCREENSHOT_CARD_THEMES.includes(rawTheme) ? rawTheme : 'dark';
@@ -626,12 +843,17 @@ export async function renderCleanCommentCard(entry, settings = {}, videoMeta = {
   const measureCanvas = document.createElement('canvas');
   const measureCtx = measureCanvas.getContext('2d');
   measureCtx.font = `400 ${fontSizePx}px ${fontFamily}`;
-  const bodyLines = wrapCanvasText(
-    (str) => measureCtx.measureText(str).width,
+  const activeEmotes = settings?.emotesEnabled && emoteMap instanceof Map ? emoteMap : null;
+  const { bodyLines, richLines, revokers } = await prepareRichCanvasLines(
+    measureCtx,
     displayText,
+    activeEmotes,
     innerWidth,
-    14
+    fontSizePx,
+    14,
+    { entry }
   );
+  const effectiveLinesCount = richLines ? richLines.length : bodyLines.length;
 
   const avatarSize = 30;
   const hasHeader =
@@ -652,7 +874,7 @@ export async function renderCleanCommentCard(entry, settings = {}, videoMeta = {
     Boolean(videoTitle || channelName || showWatermark);
   const footerHeight = showContextFooter ? 38 : 0;
 
-  const cardHeight = padY * 2 + headerHeight + bodyLines.length * lineHeight + footerHeight;
+  const cardHeight = padY * 2 + headerHeight + effectiveLinesCount * lineHeight + footerHeight;
   const outerPad = isTransparent ? 18 : palette.outerPad;
   const logicalWidth = cardWidth + outerPad * 2;
   const logicalHeight = cardHeight + outerPad * 2;
@@ -672,39 +894,44 @@ export async function renderCleanCommentCard(entry, settings = {}, videoMeta = {
     ctx.clearRect(0, 0, logicalWidth, logicalHeight);
   }
 
-  const avatarImg = settings?.showAvatar !== false ? await loadCorsSafeAvatar(entry.avatarUrl) : null;
-  const borderRadius = isTransparent ? Math.min(24, Math.max(12, Number(settings?.borderRadius) ?? 16)) : 16;
+  try {
+    const avatarImg = settings?.showAvatar !== false ? await loadCorsSafeAvatar(entry.avatarUrl) : null;
+    const borderRadius = isTransparent ? Math.min(24, Math.max(12, Number(settings?.borderRadius) ?? 16)) : 16;
 
-  drawCommentCardBody({
-    ctx,
-    entry,
-    avatarImg,
-    settings,
-    x: outerPad,
-    y: outerPad,
-    cardWidth,
-    cardHeight,
-    padX,
-    padY,
-    scale: 1,
-    bodyLines,
-    lineHeight,
-    fontSizePx,
-    fontFamily,
-    avatarSize,
-    headerHeight,
-    hasHeader,
-    borderRadius,
-    borderWidth: 1,
-    cardBg,
-    borderColor,
-    shadowColor: palette.shadow,
-    shadowBlur: isTransparent ? 18 : 28,
-    shadowOffsetY: isTransparent ? 6 : 10,
-    textColor,
-    mutedColor,
-    accentColor
-  });
+    drawCommentCardBody({
+      ctx,
+      entry,
+      avatarImg,
+      settings,
+      x: outerPad,
+      y: outerPad,
+      cardWidth,
+      cardHeight,
+      padX,
+      padY,
+      scale: 1,
+      bodyLines,
+      richLines,
+      lineHeight,
+      fontSizePx,
+      fontFamily,
+      avatarSize,
+      headerHeight,
+      hasHeader,
+      borderRadius,
+      borderWidth: 1,
+      cardBg,
+      borderColor,
+      shadowColor: palette.shadow,
+      shadowBlur: isTransparent ? 18 : 28,
+      shadowOffsetY: isTransparent ? 6 : 10,
+      textColor,
+      mutedColor,
+      accentColor
+    });
+  } finally {
+    for (const revoke of revokers) revoke();
+  }
 
   if (showContextFooter) {
     const dividerY = outerPad + cardHeight - padY - footerHeight + 14;
@@ -748,7 +975,7 @@ export async function renderCleanCommentCard(entry, settings = {}, videoMeta = {
   };
 }
 
-async function renderVideoFrameScreenshot({ videoEl, entry, settings }) {
+async function renderVideoFrameScreenshot({ videoEl, entry, settings, emoteMap = null }) {
   const { width, height } = computeTargetCanvasSize(videoEl.videoWidth, videoEl.videoHeight, 1920, 1080);
   const canvas = document.createElement('canvas');
   canvas.width = width;
@@ -788,11 +1015,15 @@ async function renderVideoFrameScreenshot({ videoEl, entry, settings }) {
 
   const displayText = resolveDisplayText(entry, settings);
   ctx.font = `400 ${fontSizePx}px ${fontFamily}`;
-  const bodyLines = wrapCanvasText(
-    (str) => ctx.measureText(str).width,
+  const activeEmotes = settings?.emotesEnabled && emoteMap instanceof Map ? emoteMap : null;
+  const { bodyLines, richLines, revokers } = await prepareRichCanvasLines(
+    ctx,
     displayText,
+    activeEmotes,
     innerWidth,
-    8
+    fontSizePx,
+    8,
+    { entry }
   );
 
   const hasHeader =
@@ -805,7 +1036,7 @@ async function renderVideoFrameScreenshot({ videoEl, entry, settings }) {
 
   const avatarSize = Math.round(26 * scale);
   const headerHeight = hasHeader ? Math.round(Math.max(avatarSize, fontSizePx * 1.35) + 9 * scale) : 0;
-  const cardHeight = padY * 2 + headerHeight + bodyLines.length * lineHeight;
+  const cardHeight = padY * 2 + headerHeight + (richLines ? richLines.length : bodyLines.length) * lineHeight;
   const borderRadius =
     settings.displayMode === 'pill'
       ? Math.round(Math.min(cardHeight / 2, 32 * scale))
@@ -824,36 +1055,41 @@ async function renderVideoFrameScreenshot({ videoEl, entry, settings }) {
     bottomReserve: watermarkHeight
   });
 
-  drawCommentCardBody({
-    ctx,
-    entry,
-    avatarImg,
-    settings,
-    x,
-    y,
-    cardWidth,
-    cardHeight,
-    padX,
-    padY,
-    scale,
-    bodyLines,
-    lineHeight,
-    fontSizePx,
-    fontFamily,
-    avatarSize,
-    headerHeight,
-    hasHeader,
-    borderRadius,
-    borderWidth,
-    cardBg: bgColor,
-    borderColor,
-    shadowColor: `rgba(0, 0, 0, ${Math.min(0.85, (Number(settings.shadowIntensity) ?? 0.45) * 1.2)})`,
-    shadowBlur: Math.round(22 * scale),
-    shadowOffsetY: Math.round(6 * scale),
-    textColor,
-    mutedColor: textColor,
-    accentColor
-  });
+  try {
+    drawCommentCardBody({
+      ctx,
+      entry,
+      avatarImg,
+      settings,
+      x,
+      y,
+      cardWidth,
+      cardHeight,
+      padX,
+      padY,
+      scale,
+      bodyLines,
+      richLines,
+      lineHeight,
+      fontSizePx,
+      fontFamily,
+      avatarSize,
+      headerHeight,
+      hasHeader,
+      borderRadius,
+      borderWidth,
+      cardBg: bgColor,
+      borderColor,
+      shadowColor: `rgba(0, 0, 0, ${Math.min(0.85, (Number(settings.shadowIntensity) ?? 0.45) * 1.2)})`,
+      shadowBlur: Math.round(22 * scale),
+      shadowOffsetY: Math.round(6 * scale),
+      textColor,
+      mutedColor: textColor,
+      accentColor
+    });
+  } finally {
+    for (const revoke of revokers) revoke();
+  }
 
   if (settings.screenshotWatermark) {
     const barH = Math.round(30 * scale);
@@ -894,7 +1130,8 @@ export async function captureCommentScreenshot({
   settings,
   videoId,
   modeOverride = null,
-  onToast
+  onToast,
+  emoteMap = null
 }) {
   const lang = settings?.language || 'pt-BR';
   if (!entry) {
@@ -909,7 +1146,8 @@ export async function captureCommentScreenshot({
     const cardResult = await renderCleanCommentCard(
       entry,
       { ...settings, screenshotMode: mode, screenshotCardTheme: cardTheme },
-      { title: getWatchVideoTitle(), channelName: getWatchChannelName() }
+      { title: getWatchVideoTitle(), channelName: getWatchChannelName() },
+      emoteMap
     );
     canvas = cardResult.canvas;
   } else {
@@ -917,7 +1155,7 @@ export async function captureCommentScreenshot({
       onToast?.(t('toastScreenshotNoComment', {}, lang));
       return { ok: false, reason: 'missing' };
     }
-    const frameResult = await renderVideoFrameScreenshot({ videoEl, entry, settings });
+    const frameResult = await renderVideoFrameScreenshot({ videoEl, entry, settings, emoteMap });
     if (!frameResult.canvas) {
       if (frameResult.reason === 'drm') {
         onToast?.(t('toastScreenshotDrmError', {}, lang));

@@ -1,10 +1,10 @@
 {
   "manifest_version": 3,
   "name": "ChronoChat for YouTube",
-  "version": "2.1.0",
+  "version": "3.0.0",
   "author": "Guilherme Scatolino",
   "homepage_url": "https://github.com/ScatolinoGui/chronochat-youtube",
-  "description": "Synchronizes YouTube timestamped comments with video playback in real time, featuring an interactive hype heatmap and instant search.",
+  "description": "Sync YouTube timestamp comments, live chat replays, and Twitch VOD logs in real time with a hype heatmap and search.",
   "browser_specific_settings": {
     "gecko": {
       "id": "chronochat-youtube@scatolinogui.github.io",
@@ -16,6 +16,14 @@
   ],
   "host_permissions": [
     "https://www.youtube.com/*"
+  ],
+  "optional_host_permissions": [
+    "https://api.betterttv.net/*",
+    "https://cdn.betterttv.net/*",
+    "https://api.frankerfacez.com/*",
+    "https://cdn.frankerfacez.com/*",
+    "https://7tv.io/*",
+    "https://cdn.7tv.app/*"
   ],
   "icons": {
     "16": "assets/icons/icon16.png",

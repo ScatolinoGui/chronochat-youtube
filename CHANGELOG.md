@@ -2,6 +2,24 @@
 
 All notable changes to **ChronoChat for YouTube** are documented in this file.
 
+## [3.0.0] - 2026-12-10
+
+### Added
+- **YouTube Live Chat Replay & Unified Hybrid Mode (`src/content/live-chat-fetcher.js`, `src/content/page-bridge.js`, `src/content/overlay-ui.js`):**
+  - Added first-party sliding-window live chat replay collection via `POST /youtubei/v1/live_chat/get_live_chat_replay`, buffering `currentTime` to `currentTime + 180s` (capped at `3,000` active entries with automatic `90s` lookbehind eviction and fast `playerOffsetMs` recovery on seek).
+  - Preserved structured `runs` and YouTube custom emojis (`youtubeEmojis`) across both live chat replay messages and regular comments (`src/content/comment-fetcher.js`), including glued shortcodes (`:_CellHmm::_CellHmm:`) plus owner, moderator, member, and Super Chat metadata.
+  - Added `sourceMode` selector (`comments`, `live-chat`, `hybrid`) across Overlay/Popup/Radar, `liveChatOverlayMode` (`unified` default, `compact-stack`, `danmaku`), `liveChatMaxPerSec` density sampling, and `resolveUnifiedEviction` protecting active traditional comments and Super Chats against regular chat bursts.
+- **Local Twitch VOD Chat Import & Sync Offset (`src/shared/twitch-chat-parser.js`, `src/content/radar-drawer.js`, `src/content/main.js`):**
+  - Added 100% client-side `.json` file import supporting `TwitchDownloaderCLI` exports and simple chronological arrays, using `O(log n)` binary slicing (`sliceChatTimeWindow`) tested cleanly at `100,000` messages.
+  - Added minute velocity bucket computation feeding Hype Heatmap and Cuts Editor peak detection, interactive sync offset controls (`-10s`, `-1s`, `+1s`, `+10s`, numeric input clamped at `>= 0`), and one-click removal.
+- **Opt-In BTTV, FFZ & 7TV Emotes (`src/shared/emote-manager.js`, `src/options/options.js`):**
+  - Added optional third-party emote rendering disabled by default (`emotesEnabled: false`), gating API/CDN network access behind synchronous user-gesture requests for `optional_host_permissions` (`api.betterttv.net`, `cdn.betterttv.net`, `api.frankerfacez.com`, `cdn.frankerfacez.com`, `7tv.io`, `cdn.7tv.app`).
+  - Added 24-hour IndexedDB caching (`chronochat_emote_cache`), per-channel YouTube-to-Twitch mapping (`channelTwitchMap`), safe `createTextNode`/`img` rendering (`renderRichTextNodes`), and proportional multi-format emoji/emote drawing on `<canvas>` screenshots (video frame and Clean Card) with clean CORS failure fallback.
+
+### Fixed & Changed
+- Tightened IndexedDB `onsuccess` exception handling across `src/shared/bookmarks-store.js` and `src/content/comment-fetcher.js`, and added `activeVideoId` race guards to async comment tasks and Twitch chat imports in `src/content/main.js`.
+- Added `PRIVACY.md` to release archives built by `scripts/pack.mjs` and shortened manifest descriptions within the 132-character Chrome Web Store limit.
+
 ## [2.1.0] - 2026-12-10
 
 ### Added

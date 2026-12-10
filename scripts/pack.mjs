@@ -162,7 +162,7 @@ function buildTargetZip(manifestSourceFile, outputZipPath) {
   collectDirectoryFiles(ROOT_DIR, 'assets', entries);
   collectDirectoryFiles(ROOT_DIR, 'src', entries);
 
-  for (const docFile of ['LICENSE', 'README.md']) {
+  for (const docFile of ['LICENSE', 'README.md', 'PRIVACY.md']) {
     const docPath = path.join(ROOT_DIR, docFile);
     if (fs.existsSync(docPath)) {
       const stat = fs.statSync(docPath);

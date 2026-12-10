@@ -300,6 +300,23 @@
               </select>
             </div>
           </div>
+
+          <div class="card">
+            <h2 class="card-title" data-i18n="liveChatSectionTitle">Replay do chat ao vivo e modo híbrido</h2>
+            <p class="hint" data-i18n="liveChatWindowHint"></p>
+            <div class="field-row">
+              <label for="opt-live-chat-mode" data-i18n="liveChatOverlayModeLabel">Exibição do chat no modo híbrido</label>
+              <select id="opt-live-chat-mode">
+                <option value="unified" data-i18n="liveChatOverlayUnified">Unificado com comentários (padrão)</option>
+                <option value="compact-stack" data-i18n="liveChatOverlayStack">Pilha separada (canto oposto)</option>
+                <option value="danmaku" data-i18n="liveChatOverlayDanmaku">Danmaku no topo</option>
+              </select>
+            </div>
+            <div class="slider-row">
+              <div class="slider-head"><label for="opt-live-chat-rate" data-i18n="liveChatMaxPerSecLabel">Densidade máxima por segundo (chat rápido)</label><span id="val-live-chat-rate" class="val-pill">3/s</span></div>
+              <input type="range" id="opt-live-chat-rate" min="1" max="10" step="1">
+            </div>
+          </div>
         </section>
 
         <!-- TAB 3: Filters, Performance & Anti-Spoiler -->
@@ -518,6 +535,33 @@
               </div>
               <p id="screenshot-clipboard-note" class="hint" data-i18n="screenshotClipboardNote"></p>
               <label class="toggle-row"><span data-i18n="screenshotWatermarkLabel">Incluir rodapé com título e marca ChronoChat</span><input type="checkbox" id="opt-screenshot-watermark"></label>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title" data-i18n="emotesTitle">Emotes (BTTV, FFZ, 7TV)</h2>
+            <label class="toggle-row"><span data-i18n="emotesEnabledLabel">Ativar emotes nos comentários e chat</span><input type="checkbox" id="opt-emotes-enabled"></label>
+            <p class="hint" data-i18n="emotesPrivacyNotice">Quando ativado, busca listas públicas de emotes em betterttv.net, frankerfacez.com e 7tv.io com cache local de 24 horas.</p>
+            <p id="emotes-perm-denied" class="hint" data-i18n="emotesPermissionDeniedNotice" hidden style="color: var(--cc-accent);"></p>
+            <div id="sub-emotes" class="sub-controls">
+              <div class="field-row">
+                <span data-i18n="emoteProvidersLabel">Provedores ativos</span>
+              </div>
+              <label class="toggle-row"><span>BetterTTV (BTTV)</span><input type="checkbox" id="opt-emote-bttv"></label>
+              <label class="toggle-row"><span>FrankerFaceZ (FFZ)</span><input type="checkbox" id="opt-emote-ffz"></label>
+              <label class="toggle-row"><span>7TV</span><input type="checkbox" id="opt-emote-7tv"></label>
+              <label class="toggle-row"><span data-i18n="emoteAnimatedLabel">Permitir emotes animados</span><input type="checkbox" id="opt-emote-animated"></label>
+              <hr class="sep" style="border: none; border-top: 1px solid var(--cc-border); margin: 4px 0;">
+              <div class="col-info">
+                <strong style="font-size: 12px;" data-i18n="emoteChannelMapTitle">Vincular canal do YouTube a canal da Twitch (opcional)</strong>
+                <p class="hint" data-i18n="emoteChannelMapHint"></p>
+              </div>
+              <div class="tag-input-row">
+                <input type="text" id="input-emote-yt" data-i18n-placeholder="emoteYtChannelPlaceholder" placeholder="Nome do canal no YouTube">
+                <input type="text" id="input-emote-twitch" data-i18n-placeholder="emoteTwitchLoginPlaceholder" placeholder="Canal na Twitch">
+                <button type="button" id="btn-add-emote-map" class="btn-secondary" data-i18n="emoteMapAddBtn">Vincular</button>
+              </div>
+              <ul id="emote-map-list" class="muted-list"></ul>
             </div>
           </div>
         </section>

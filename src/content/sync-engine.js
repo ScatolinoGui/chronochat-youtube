@@ -25,11 +25,13 @@ export class SyncEngine {
    * @param {import('./overlay-ui.js').OverlayUI} options.overlayUI
    * @param {object} options.settings
    */
-  constructor({ videoEl, playerEl, overlayUI, settings }) {
+  constructor({ videoEl, playerEl, overlayUI, settings, channel = 'primary', active = true }) {
     this.videoEl = videoEl;
     this.playerEl = playerEl;
     this.overlayUI = overlayUI;
     this.settings = settings;
+    this.channel = channel === 'live-chat' ? 'live-chat' : 'primary';
+    this.active = active !== false;
 
     /** @type {Array<object>} */
     this.rawEntries = [];
@@ -42,6 +44,7 @@ export class SyncEngine {
 
     this.lastEffectiveTime = this.getEffectiveTime();
     this.lastShownVideoSec = null;
+    this.lastChatDispatchedWallMs = 0;
     this.tickTimerId = null;
     this.destroyed = false;
     this.isAdShowing = false;
@@ -136,8 +139,74 @@ export class SyncEngine {
       }
     }
 
+    if (prev.sourceMode !== nextSettings.sourceMode && this.channel === 'live-chat') {
+      this.pendingQueue = [];
+    }
+
     this._handlePlayStateChange();
     this._syncAdState();
+  }
+
+  setActive(nextActive) {
+    const flag = Boolean(nextActive);
+    if (this.active === flag) return;
+    this.active = flag;
+    if (!flag) {
+      this.pendingQueue = [];
+      this.lastChatDispatchedWallMs = 0;
+      if (this.channel === 'live-chat') {
+        this.overlayUI?.clearLiveChatActive?.();
+        this.overlayUI?.clearLiveChatFromPrimary?.();
+      } else {
+        this.overlayUI?.clearActive?.();
+      }
+      return;
+    }
+    const now = this.getEffectiveTime();
+    this.lastEffectiveTime = now;
+    this.dispatchedIds.clear();
+    this._dispatchWindow(
+      Math.max(0, now - SEEK_WINDOW_BACK_SEC),
+      now + SEEK_WINDOW_AHEAD_SEC
+    );
+    this._drainPendingQueue();
+  }
+
+  /**
+   * Updates sliding-window live chat messages incrementally without dropping already-dispatched IDs.
+   */
+  setLiveChatWindow(entries, { isSeek = false } = {}) {
+    if (this.destroyed) return;
+    this.rawEntries = Array.isArray(entries) ? entries : [];
+    this._rebuildFilteredEntries();
+
+    const activeIds = new Set(this.filteredEntries.map((e) => e.id));
+    for (const id of this.dispatchedIds) {
+      if (!activeIds.has(id)) {
+        this.dispatchedIds.delete(id);
+      }
+    }
+
+    const now = this.getEffectiveTime();
+    if (isSeek) {
+      this.pendingQueue = [];
+      this.dispatchedIds.clear();
+      this.lastEffectiveTime = now;
+      this.lastShownVideoSec = null;
+      this.lastChatDispatchedWallMs = 0;
+      if ((this.settings.liveChatOverlayMode || 'unified') === 'unified' || this.settings.sourceMode === 'live-chat') {
+        this.overlayUI?.clearLiveChatFromPrimary?.();
+      }
+      this.overlayUI?.clearLiveChatActive?.();
+    }
+
+    if (this.active) {
+      this._dispatchWindow(
+        Math.max(0, now - SEEK_WINDOW_BACK_SEC),
+        now + SEEK_WINDOW_AHEAD_SEC
+      );
+      this._drainPendingQueue();
+    }
   }
 
   /**
@@ -191,6 +260,25 @@ export class SyncEngine {
    * Filters and sorts entries according to user preferences.
    */
   _rebuildFilteredEntries() {
+    if (this.channel === 'live-chat') {
+      const blockedSet = new Set(
+        (this.settings.blockedChannels || []).map((b) => String(b).toLowerCase())
+      );
+      const valid = this.rawEntries
+        .filter((entry) => {
+          if (!entry) return false;
+          if (blockedSet.size > 0 && blockedSet.has(String(entry.author || '').toLowerCase())) {
+            return false;
+          }
+          return true;
+        })
+        .sort((a, b) => a.timestampSec - b.timestampSec);
+      this.validEntries = valid;
+      this.filteredEntries = valid;
+      this.filteredNoiseCount = 0;
+      return;
+    }
+
     const { validEntries, overlayEntries, filteredNoiseCount } = curateEntries(
       this.rawEntries,
       this.settings
@@ -245,6 +333,14 @@ export class SyncEngine {
    */
   _prioritize(candidates) {
     if (candidates.length <= 1) return candidates;
+    if (this.channel === 'live-chat') {
+      return [...candidates].sort(
+        (a, b) =>
+          a.timestampSec - b.timestampSec ||
+          (b.priorityScore || 0) - (a.priorityScore || 0)
+      );
+    }
+
     const mode = this.settings.priorityMode || 'top-likes';
 
     if (mode === 'chronological') {
@@ -318,9 +414,17 @@ export class SyncEngine {
     const now = this.getEffectiveTime();
     this.lastEffectiveTime = now;
     this.lastShownVideoSec = null;
+    this.lastChatDispatchedWallMs = 0;
     this.dispatchedIds.clear();
     this.pendingQueue = [];
-    this.overlayUI?.clearActive();
+    if (this.channel === 'live-chat') {
+      if ((this.settings.liveChatOverlayMode || 'unified') === 'unified' || this.settings.sourceMode === 'live-chat') {
+        this.overlayUI?.clearLiveChatFromPrimary?.();
+      }
+      this.overlayUI?.clearLiveChatActive?.();
+    } else {
+      this.overlayUI?.clearActive();
+    }
 
     logger.debug('sync', `Seeked to ${formatTimestamp(now)} (${now.toFixed(1)}s)`);
     this._dispatchWindow(
@@ -369,7 +473,7 @@ export class SyncEngine {
    * @param {number} endSec
    */
   _dispatchWindow(startSec, endSec) {
-    if (!this.settings.enabled || !this.overlayUI) return;
+    if (!this.active || !this.settings.enabled || !this.overlayUI) return;
     if (this.isAdShowing && this.settings.hideDuringAds) return;
 
     const rawMatches = this._queryRange(startSec, endSec).filter(
@@ -393,7 +497,7 @@ export class SyncEngine {
    * Sends queued entries to overlayUI while respecting maxSimultaneous.
    */
   _drainPendingQueue() {
-    if (!this.settings.enabled || !this.overlayUI || this.pendingQueue.length === 0) return;
+    if (!this.active || !this.settings.enabled || !this.overlayUI || this.pendingQueue.length === 0) return;
     if (this.isAdShowing && this.settings.hideDuringAds) return;
     if (this.settings.hideOnPause && this.videoEl?.paused) return;
 
@@ -403,28 +507,91 @@ export class SyncEngine {
       (entry) => now - entry.timestampSec <= 10
     );
 
-    const cooldownSec = Math.max(0, Number(this.settings.minOverlayCooldownSec) || 0);
-    const maxSlots =
-      this.settings.displayMode === 'pill' || this.settings.displayMode === 'spotlight'
+    const isHybrid = this.settings.sourceMode === 'hybrid';
+    const liveMode = this.settings.liveChatOverlayMode || 'unified';
+    const isSecondaryLiveChat =
+      this.channel === 'live-chat' && isHybrid && liveMode !== 'unified';
+    const isUnifiedLiveChat =
+      this.channel === 'live-chat' && isHybrid && liveMode === 'unified';
+
+    const cooldownSec = isSecondaryLiveChat || isUnifiedLiveChat
+      ? 0
+      : Math.max(0, Number(this.settings.minOverlayCooldownSec) || 0);
+
+    const maxSlots = isSecondaryLiveChat
+      ? liveMode === 'danmaku'
+        ? 12
+        : Math.max(2, Number(this.settings.maxSimultaneous) || 3)
+      : this.settings.displayMode === 'pill' || this.settings.displayMode === 'spotlight'
         ? 1
         : Math.max(1, Number(this.settings.maxSimultaneous) || 3);
 
-    while (this.pendingQueue.length > 0 && this.overlayUI.getActiveCount() < maxSlots) {
+    const minChatGapMs = this.channel === 'live-chat' && !isSecondaryLiveChat
+      ? Math.max(200, Math.round(1000 / Math.max(1, Number(this.settings.liveChatMaxPerSec) || 3)))
+      : 0;
+
+    while (this.pendingQueue.length > 0) {
       if (cooldownSec > 0 && this.lastShownVideoSec !== null && (now - this.lastShownVideoSec) < cooldownSec) {
         break;
       }
 
+      const candidate = this.pendingQueue[0];
+      const isRegularChat = this.channel === 'live-chat' && !candidate.superChatAmount;
+      const nowWall = Date.now();
+
+      if (
+        isRegularChat &&
+        minChatGapMs > 0 &&
+        this.lastChatDispatchedWallMs > 0 &&
+        nowWall - this.lastChatDispatchedWallMs < minChatGapMs
+      ) {
+        break;
+      }
+
+      if (isSecondaryLiveChat) {
+        if ((this.overlayUI.getLiveChatActiveCount?.() || 0) >= maxSlots) {
+          break;
+        }
+      } else if (this.overlayUI.getActiveCount() >= maxSlots) {
+        const canAccept = this.overlayUI.canAcceptUnifiedEntry
+          ? this.overlayUI.canAcceptUnifiedEntry(candidate, maxSlots)
+          : false;
+        if (!canAccept) {
+          // Drop stale or excess regular chat so protected comments are never stomped.
+          if (isRegularChat && (this.pendingQueue.length > 4 || now - candidate.timestampSec > 2.5)) {
+            this.pendingQueue.shift();
+            continue;
+          }
+          break;
+        }
+      }
+
       const next = this.pendingQueue.shift();
       const durationMs = this.computeDurationMs(next);
-      const isHype = next.likes >= (Number(this.settings.hypeLikeThreshold) || 50);
+      const isHype =
+        Boolean(next.superChatAmount) ||
+        next.likes >= (Number(this.settings.hypeLikeThreshold) || 50);
 
       logger.debug('sync', `Show [${next.timestampFormatted}] ${next.author}: ${next.text}`);
-      this.overlayUI.showEntry(next, durationMs, { isHype, isDemo: false });
-      this.lastShownVideoSec = now;
+      const shown = this.overlayUI.showEntry(next, durationMs, {
+        isHype,
+        isDemo: false,
+        isSecondaryLiveChat
+      });
+      if (shown !== false) {
+        this.lastShownVideoSec = now;
+        if (isRegularChat) {
+          this.lastChatDispatchedWallMs = nowWall;
+        }
+      }
 
       if (cooldownSec > 0) {
-        // Drop remaining same-scene candidates so they don't pile up once cooldown ends.
         this.pendingQueue = this.pendingQueue.filter((e) => e.timestampSec >= now + cooldownSec);
+        break;
+      }
+
+      // Pace unified live chat at most 1 regular message per tick to avoid bursts flashing together.
+      if (isUnifiedLiveChat && isRegularChat && minChatGapMs > 0) {
         break;
       }
     }

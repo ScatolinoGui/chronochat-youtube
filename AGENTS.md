@@ -84,8 +84,9 @@ Este documento define o plano técnico, a arquitetura obrigatória e as regras d
 ```text
 chronochat-youtube/
 ├── AGENTS.md                        # Plano técnico e regras obrigatórias (este arquivo)
-├── manifest.json                    # Manifesto V3 Chromium (Load Unpacked)
+├── manifest.json                    # Manifesto V3 Chromium (Load Unpacked) com optional_host_permissions para emotes opt-in
 ├── manifest.firefox.json            # Manifesto V3 Mozilla Firefox (Gecko 121+)
+├── PRIVACY.md                       # Política de privacidade para Chrome Web Store, Edge e Firefox AMO
 ├── scripts/
 │   └── pack.mjs                     # Empacotador Node.js zero-dependências para dist/*.zip (Chromium e Firefox)
 ├── assets/
@@ -95,23 +96,26 @@ chronochat-youtube/
     │   ├── bookmarks-store.js       # Favoritos e notas privadas em IndexedDB (chronochat_user_data) + Markdown e backup JSON
     │   ├── browser-compat.js        # Camada de compatibilidade WebExtension (browser.* e chrome.*)
     │   ├── cut-exporter.js          # Detecção de picos e exportação local (YouTube Chapters, EDL, FCP7 XML, CSV)
-    │   ├── defaults.js              # Configurações padrão, limites (200 a Ilimitado), presets de temas e constantes
+    │   ├── defaults.js              # Configurações padrão, limites (200 a Ilimitado), fontes de chat, presets e constantes
+    │   ├── emote-manager.js         # Suporte opt-in (desligado por padrão) BTTV/FFZ/7TV, cache 24h (chronochat_emote_cache) e tokenização
     │   ├── i18n.js                  # Dicionário de traduções PT-BR e EN + helper t(key, vars)
     │   ├── icons.js                 # Fábrica segura de ícones SVG inline via createElementNS
     │   ├── peak-summarizer.js       # Motor local de resumo de picos, contexto para IA e Chrome Summarizer opcional
     │   ├── pix-qr.js                # Gerador local de payload BR Code EMV + matriz QR Code em SVG
     │   ├── storage.js               # Wrapper seguro de storage.sync com fallback para storage.local e listener reativo
     │   ├── support-links.js         # Links centralizados de apoio e utilidades com validação https://
-    │   └── timestamp-parser.js      # Parser de timestamps (M:SS a HH:MM:SS), filtros anti-ruído, deep links lc= e validação
+    │   ├── timestamp-parser.js      # Parser de timestamps (M:SS a HH:MM:SS), filtros anti-ruído, deep links lc= e validação
+    │   └── twitch-chat-parser.js    # Parser 100% local de chats TwitchDownloaderCLI (.json), slicing O(log n), offset e buckets
     ├── content/
-    │   ├── page-bridge.js           # Script no MAIN world para ytcfg/ytInitialData, InnerTube /next, get_transcript, pot e SAPISIDHASH
-    │   ├── comment-fetcher.js       # Motor InnerTube (/youtubei/v1/next), paginação, cache IndexedDB v2, tokens de like e fallback DOM
+    │   ├── page-bridge.js           # Script no MAIN world para ytcfg/ytInitialData, /next, live_chat_replay, get_transcript, pot e SAPISIDHASH
+    │   ├── comment-fetcher.js       # Motor InnerTube (/youtubei/v1/next), cache chronochat_comment_cache (schema v2), emojis, like e fallback DOM
+    │   ├── live-chat-fetcher.js     # Replay de chat ao vivo em janela deslizante (180s ahead, 90s eviction, até 3000 msgs)
     │   ├── transcript-fetcher.js    # Coleta sob demanda de legendas (get_transcript + captionTracks json3/srv3/XML/VTT) e busca binária O(log n)
     │   ├── sync-engine.js           # Índice ordenado de timestamps com busca binária O(log n), curadoria Top X e fila de exibição
-    │   ├── overlay-ui.js            # UI no Shadow DOM (#chronochat-root): Pill, Live Stack, Danmaku, Spotlight, Like, Salvar, Responder, Drag & Drop
-    │   ├── screenshot-capture.js    # Captura local em <canvas> (frame do vídeo + balão ou Clean Card 2x escuro/claro/transparente)
+    │   ├── overlay-ui.js            # UI no Shadow DOM (#chronochat-root): Pill, Live Stack, Danmaku, Spotlight, Híbrido Unificado, Like, Salvar, Drag & Drop
+    │   ├── screenshot-capture.js    # Captura local em <canvas> (frame do vídeo + balão ou Clean Card 2x) com emojis e emotes proporcionais
     │   ├── timeline-heatmap.js      # Gráfico SVG Hype Heatmap, marcadores de salvos, tooltip anti-colisão e resumo de picos com transcrição
-    │   ├── radar-drawer.js          # Gaveta Radar (Comentários + Cortes + Salvos/Notas) e botão "+ Tempo"
+    │   ├── radar-drawer.js          # Gaveta Radar (Comentários + Cortes + Salvos/Notas), importação Twitch .json + offset e botão "+ Tempo"
     │   └── main.js                  # Orquestrador SPA (yt-navigate-finish, AbortController, lifecycle do <video>, atalhos e foco sem autoplay)
     ├── popup/
     │   ├── popup.html               # Interface rápida da extensão (status, Top X, troca de modo, grade 3x3, atalhos)
@@ -129,7 +133,7 @@ chronochat-youtube/
 
 ### Etapa 1: Fundação (`manifest.json`, `manifest.firefox.json`, `src/shared/*`, `assets/icons/`)
 1. **`manifest.json` e `manifest.firefox.json`**:
-   - Permissões mínimas: `storage`, `host_permissions` restrito a `https://www.youtube.com/*`.
+   - Permissões mínimas: `storage`, `host_permissions` restrito a `https://www.youtube.com/*`, e `optional_host_permissions` restrito aos domínios públicos de emotes (solicitados apenas sob ação direta do usuário ao habilitar `emotesEnabled`).
    - `manifest.firefox.json` inclui `browser_specific_settings.gecko` (`strict_min_version: "121.0"`), `options_ui` e injeção compatível do `page-bridge.js` via `web_accessible_resources`.
 2. **`src/shared/defaults.js`**:
    - Config padrão: `enabled: true`, `displayMode: 'stack'` (`'pill' | 'stack' | 'danmaku' | 'spotlight'`), `maxCommentsToFetch: 400` (`200`, `400`, `1000`, `2000`, `5000` ou `0` = Ilimitado), `language: 'pt-BR'` (`'pt-BR' | 'en'`), `themePreset: 'glass'` (presets de tema), `bgOpacity`, `fontSize`, `maxSimultaneous`, `spoilerBlurEnabled: false`, `heatmapEnabled: true`, `hoverToFreeze: true`, `priorityMode: 'top-likes'`, `customPosition`, `debugMode: false`.
