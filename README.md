@@ -87,7 +87,7 @@ Since ChronoChat has **zero build steps** (`no webpack`, `no npm install`), you 
 4. Click **Load unpacked** and select the `chronochat-youtube` folder (the root directory containing `manifest.json`).
 5. Open any YouTube video and click the **ChronoChat** icon in your toolbar.
 
-### Mozilla Firefox (121+)
+### Mozilla Firefox (140+)
 
 1. Generate the Firefox package (copies `manifest.firefox.json` as `manifest.json` inside `dist/chronochat-youtube-v3.0.0-firefox.zip`):
    ```bash
@@ -140,7 +140,7 @@ Contributions are welcome. Check [`CONTRIBUTING.md`](CONTRIBUTING.md) and [`AGEN
 
 O **ChronoChat for YouTube** sincroniza comentários com timestamps (`M:SS` até `HH:MM:SS`) ao tempo real de reprodução do YouTube, transformando podcasts, lives gravadas e vídeos longos (4h a 5h+) em uma experiência cronológica interativa.
 
-- **Sem API Key e sem etapa de build:** HTML, CSS e JavaScript ES6+ puros (Manifest V3) com suporte a **Chrome, Brave, Edge, Opera e Firefox 121+** (via `manifest.firefox.json` e `node scripts/pack.mjs`).
+- **Sem API Key e sem etapa de build:** HTML, CSS e JavaScript ES6+ puros (Manifest V3) com suporte a **Chrome, Brave, Edge, Opera e Firefox 140+** (via `manifest.firefox.json` e `node scripts/pack.mjs`).
 - **Privacidade total:** processamento 100% local, sem servidores externos, sem rastreamento e compatível com **Brave Shields** (coleta first-party via `/youtubei/v1/next`, cache persistente em IndexedDB por 24h e proteção contra rate-limit HTTP 429).
 - **Recursos principais (v3.0.0):** 4 modos de exibição (*Pill*, *Live Stack*, *Danmaku*, *Spotlight*), replay nativo do chat ao vivo do YouTube com janela deslizante e modo **Híbrido Unificado**, importação local de chat de VOD da Twitch (`.json`) com controle de offset e velocidade na timeline, suporte opcional (opt-in, desligado por padrão) a emotes BTTV, FFZ e 7TV, curtida real e resposta direta sem áudio duplicado, captura de print em cena do vídeo ou cartão **Clean Card** (`Escuro clean`, `Claro clean`, `Transparente PNG` em 2x com emojis/emotes no canvas), aba **Salvos** com favoritos e notas privadas (`Alt + B`, marcadores na timeline e exportação `.md`), aba **Cortes** para editores (capítulos YouTube, EDL para DaVinci Resolve/Premiere, FCP7 XML e CSV), Hype Heatmap SVG com resumo local de picos, transcrição sob demanda e botão **Copiar contexto para IA**.
 

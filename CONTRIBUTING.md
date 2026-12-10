@@ -39,7 +39,7 @@ Before writing code, please read [`AGENTS.md`](AGENTS.md) for the project's mand
 ## Reporting Bugs
 
 Please open a [Bug Report](.github/ISSUE_TEMPLATE/bug_report.md) and include:
-- Browser name & version (e.g., Brave 1.x, Chrome 13x, Edge 13x, Firefox 121+).
+- Browser name & version (e.g., Brave 1.x, Chrome 13x, Edge 13x, Firefox 140+).
 - Whether Brave Shields / third-party adblockers are active.
 - Example YouTube video URL (or video length / comment count).
 - Console logs captured with **Debug Mode** enabled (`[ChronoChat:*]`).

@@ -1,6 +1,6 @@
 # AGENTS.md: ChronoChat for YouTube
 
-Este documento define o plano técnico, a arquitetura obrigatória e as regras de engenharia que devem ser seguidas em todas as etapas de desenvolvimento da extensão open source **ChronoChat for YouTube** (compatível com navegadores Chromium: Chrome, Brave, Edge, Opera, e Mozilla Firefox 121+).
+Este documento define o plano técnico, a arquitetura obrigatória e as regras de engenharia que devem ser seguidas em todas as etapas de desenvolvimento da extensão open source **ChronoChat for YouTube** (compatível com navegadores Chromium: Chrome, Brave, Edge, Opera, e Mozilla Firefox 140+).
 
 ---
 
@@ -85,12 +85,12 @@ Este documento define o plano técnico, a arquitetura obrigatória e as regras d
 chronochat-youtube/
 ├── AGENTS.md                        # Plano técnico e regras obrigatórias (este arquivo)
 ├── manifest.json                    # Manifesto V3 Chromium (Load Unpacked) com optional_host_permissions para emotes opt-in
-├── manifest.firefox.json            # Manifesto V3 Mozilla Firefox (Gecko 121+)
+├── manifest.firefox.json            # Manifesto V3 Mozilla Firefox (Gecko 140+)
 ├── PRIVACY.md                       # Política de privacidade para Chrome Web Store, Edge e Firefox AMO
 ├── scripts/
 │   └── pack.mjs                     # Empacotador Node.js zero-dependências para dist/*.zip (Chromium e Firefox)
 ├── assets/
-│   └── icons/                       # Ícones da extensão: icon.svg, icon16.png, icon48.png, icon128.png
+│   └── icons/                       # Ícones da extensão: icon.svg, icon16.png, icon48.png, icon128.png, icon300.png
 └── src/
     ├── shared/
     │   ├── bookmarks-store.js       # Favoritos e notas privadas em IndexedDB (chronochat_user_data) + Markdown e backup JSON
@@ -134,7 +134,7 @@ chronochat-youtube/
 ### Etapa 1: Fundação (`manifest.json`, `manifest.firefox.json`, `src/shared/*`, `assets/icons/`)
 1. **`manifest.json` e `manifest.firefox.json`**:
    - Permissões mínimas: `storage`, `host_permissions` restrito a `https://www.youtube.com/*`, e `optional_host_permissions` restrito aos domínios públicos de emotes (solicitados apenas sob ação direta do usuário ao habilitar `emotesEnabled`).
-   - `manifest.firefox.json` inclui `browser_specific_settings.gecko` (`strict_min_version: "121.0"`), `options_ui` e injeção compatível do `page-bridge.js` via `web_accessible_resources`.
+   - `manifest.firefox.json` inclui `browser_specific_settings.gecko` (`strict_min_version: "140.0"`, `data_collection_permissions: { required: ["none"] }`), `options_ui` e injeção compatível do `page-bridge.js` via `web_accessible_resources`.
 2. **`src/shared/defaults.js`**:
    - Config padrão: `enabled: true`, `displayMode: 'stack'` (`'pill' | 'stack' | 'danmaku' | 'spotlight'`), `maxCommentsToFetch: 400` (`200`, `400`, `1000`, `2000`, `5000` ou `0` = Ilimitado), `language: 'pt-BR'` (`'pt-BR' | 'en'`), `themePreset: 'glass'` (presets de tema), `bgOpacity`, `fontSize`, `maxSimultaneous`, `spoilerBlurEnabled: false`, `heatmapEnabled: true`, `hoverToFreeze: true`, `priorityMode: 'top-likes'`, `customPosition`, `debugMode: false`.
 3. **`src/shared/i18n.js`**:
