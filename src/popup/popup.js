@@ -1,0 +1,347 @@
+/**
+ * Popup controller for ChronoChat for YouTube (Stage 4).
+ * Zero innerHTML — uses textContent and programmatic DOM only.
+ */
+
+import { t } from '../shared/i18n.js';
+import { getSettings, saveSettings } from '../shared/storage.js';
+
+const els = {
+  tagline: document.getElementById('app-tagline'),
+  btnLangPt: document.getElementById('btn-lang-pt'),
+  btnLangEn: document.getElementById('btn-lang-en'),
+  toggleEnabled: document.getElementById('toggle-enabled'),
+  statusDot: document.getElementById('status-dot'),
+  statusText: document.getElementById('status-text'),
+  youtubeTotal: document.getElementById('youtube-total'),
+  btnReload: document.getElementById('btn-reload'),
+  fetchControls: document.getElementById('fetch-controls'),
+  btnLoadMore: document.getElementById('btn-load-more'),
+  btnLoadAll: document.getElementById('btn-load-all'),
+  btnStop: document.getElementById('btn-stop'),
+  btnSimulate: document.getElementById('btn-simulate'),
+  labelMode: document.getElementById('label-mode'),
+  modeCards: Array.from(document.querySelectorAll('.mode-card')),
+  labelPosition: document.getElementById('label-position'),
+  btnResetPos: document.getElementById('btn-reset-pos'),
+  posCells: Array.from(document.querySelectorAll('.pos-cell')),
+  customPosBadge: document.getElementById('custom-pos-badge'),
+  labelTheme: document.getElementById('label-theme'),
+  themeChips: Array.from(document.querySelectorAll('.theme-chip')),
+  labelOpacity: document.getElementById('label-opacity'),
+  rangeOpacity: document.getElementById('range-opacity'),
+  valOpacity: document.getElementById('val-opacity'),
+  labelFontSize: document.getElementById('label-fontsize'),
+  rangeFontSize: document.getElementById('range-fontsize'),
+  valFontSize: document.getElementById('val-fontsize'),
+  labelDuration: document.getElementById('label-duration'),
+  rangeDuration: document.getElementById('range-duration'),
+  valDuration: document.getElementById('val-duration'),
+  labelHeatmap: document.getElementById('label-heatmap'),
+  toggleHeatmap: document.getElementById('toggle-heatmap'),
+  labelSpoiler: document.getElementById('label-spoiler'),
+  toggleSpoiler: document.getElementById('toggle-spoiler'),
+  rowMuteChannel: document.getElementById('row-mute-channel'),
+  labelMuteChannel: document.getElementById('label-mute-channel'),
+  toggleMuteChannel: document.getElementById('toggle-mute-channel'),
+  btnOptions: document.getElementById('btn-options'),
+  githubLink: document.getElementById('github-link')
+};
+
+let currentSettings = null;
+let activeTabId = null;
+let activeChannelName = null;
+let debounceTimer = null;
+
+function debouncedSave(partial) {
+  clearTimeout(debounceTimer);
+  debounceTimer = setTimeout(async () => {
+    currentSettings = await saveSettings(partial);
+  }, 110);
+}
+
+function applyLabels(lang) {
+  els.tagline.textContent = t('tagline', {}, lang);
+  els.btnReload.textContent = t('reloadCommentsBtn', {}, lang);
+  els.btnLoadMore.textContent = t('loadMore500Btn', {}, lang);
+  els.btnLoadAll.textContent = t('loadAllBtn', {}, lang);
+  els.btnStop.textContent = t('stopLoadingBtn', {}, lang);
+  els.btnSimulate.textContent = t('simulateBalloonBtn', {}, lang);
+  els.labelMode.textContent = t('displayModeLabel', {}, lang);
+
+  for (const card of els.modeCards) {
+    const span = card.querySelector('.mode-name');
+    const key = span?.getAttribute('data-i18n');
+    if (span && key) span.textContent = t(key, {}, lang);
+  }
+
+  els.labelPosition.textContent = t('positionLabel', {}, lang);
+  els.btnResetPos.textContent = t('positionResetBtn', {}, lang);
+  els.customPosBadge.textContent = t('positionCustomBadge', {}, lang);
+  els.labelTheme.textContent = t('themeLabel', {}, lang);
+  els.labelOpacity.textContent = t('quickOpacityLabel', {}, lang);
+  els.labelFontSize.textContent = t('quickFontSizeLabel', {}, lang);
+  els.labelDuration.textContent = t('quickDurationLabel', {}, lang);
+  els.labelHeatmap.textContent = t('heatmapToggle', {}, lang);
+  els.labelSpoiler.textContent = t('spoilerBlurToggle', {}, lang);
+  els.labelMuteChannel.textContent = activeChannelName
+    ? `${t('muteChannelToggle', {}, lang)} (${activeChannelName})`
+    : t('muteChannelToggle', {}, lang);
+  els.btnOptions.textContent = t('openOptionsBtn', {}, lang);
+  els.githubLink.textContent = t('githubLinkText', {}, lang);
+}
+
+function syncControlsFromSettings(s) {
+  els.btnLangPt.classList.toggle('active', s.language === 'pt-BR');
+  els.btnLangEn.classList.toggle('active', s.language === 'en');
+  els.toggleEnabled.checked = Boolean(s.enabled);
+
+  for (const card of els.modeCards) {
+    card.classList.toggle('active', card.dataset.mode === s.displayMode);
+  }
+
+  const isCustomPos = s.positionPreset === 'custom';
+  els.customPosBadge.hidden = !isCustomPos;
+  els.btnResetPos.hidden = !isCustomPos;
+  for (const cell of els.posCells) {
+    cell.classList.toggle('active', !isCustomPos && cell.dataset.pos === s.positionPreset);
+  }
+
+  for (const chip of els.themeChips) {
+    chip.classList.toggle('active', chip.dataset.theme === s.themePreset);
+  }
+
+  const opacityPct = Math.round((Number(s.bgOpacity) ?? 0.72) * 100);
+  els.rangeOpacity.value = String(opacityPct);
+  els.valOpacity.textContent = `${opacityPct}%`;
+
+  els.rangeFontSize.value = String(s.fontSize ?? 13);
+  els.valFontSize.textContent = `${els.rangeFontSize.value}px`;
+
+  els.rangeDuration.value = String(s.baseDurationSec ?? 5.5);
+  els.valDuration.textContent = `${els.rangeDuration.value}s`;
+
+  els.toggleHeatmap.checked = Boolean(s.heatmapEnabled && s.timelineStyle !== 'disabled');
+  els.toggleSpoiler.checked = Boolean(s.spoilerBlurEnabled);
+}
+
+function renderStatus(status) {
+  const lang = currentSettings?.language || 'pt-BR';
+
+  if (!status || !status.hasVideo) {
+    activeChannelName = null;
+    els.statusDot.dataset.state = 'idle';
+    els.statusText.textContent = t('statusNoVideo', {}, lang);
+    els.youtubeTotal.hidden = true;
+    els.fetchControls.hidden = true;
+    els.btnReload.disabled = true;
+    els.btnSimulate.disabled = true;
+    els.rowMuteChannel.classList.add('disabled-row');
+    els.toggleMuteChannel.checked = false;
+    els.labelMuteChannel.textContent = t('muteChannelToggle', {}, lang);
+    return;
+  }
+
+  activeChannelName = status.channelName || null;
+  els.rowMuteChannel.classList.toggle('disabled-row', !activeChannelName);
+  els.toggleMuteChannel.checked = Boolean(status.channelMuted);
+  els.labelMuteChannel.textContent = activeChannelName
+    ? `${t('muteChannelToggle', {}, lang)} (${activeChannelName})`
+    : t('muteChannelToggle', {}, lang);
+
+  els.btnReload.disabled = Boolean(status.channelMuted);
+  els.btnSimulate.disabled = Boolean(status.channelMuted || !currentSettings?.enabled);
+  els.statusDot.dataset.state = status.phase || 'idle';
+
+  if (status.youtubeTotalText) {
+    els.youtubeTotal.hidden = false;
+    els.youtubeTotal.textContent = t('statusYoutubeTotal', { total: status.youtubeTotalText }, lang);
+  } else {
+    els.youtubeTotal.hidden = true;
+  }
+
+  const fetched = status.fetchedComments || 0;
+  const timestamps = status.timestampEntriesCount || 0;
+
+  if (status.phase === 'muted' || status.channelMuted) {
+    els.statusText.textContent = t('statusMutedChannel', { channel: activeChannelName || '—' }, lang);
+  } else if (status.phase === 'disabled') {
+    els.statusText.textContent = t('statusCommentsDisabled', {}, lang);
+  } else if (status.phase === 'error') {
+    els.statusText.textContent = t('statusError', { reason: status.reason || 'Error' }, lang);
+  } else if (status.phase === 'fallback') {
+    els.statusText.textContent = t('statusFallbackDom', { timestamps }, lang);
+  } else if (status.phase === 'retrying') {
+    els.statusText.textContent = t('statusRetrying', { waitSec: status.waitSec || 2, fetched }, lang);
+  } else if (status.phase === 'stopped') {
+    els.statusText.textContent = t('statusStopped', { fetched, timestamps }, lang);
+  } else if (status.phase === 'ready') {
+    els.statusText.textContent = t('statusReady', { fetched, timestamps }, lang);
+  } else {
+    els.statusText.textContent = t('statusLoading', { fetched, timestamps }, lang);
+  }
+
+  const isFetching = Boolean(status.isFetching);
+  const hasMore = Boolean(status.hasMore);
+
+  if (!status.channelMuted && (isFetching || hasMore)) {
+    els.fetchControls.hidden = false;
+    els.btnLoadMore.hidden = isFetching || !hasMore;
+    els.btnLoadAll.hidden = isFetching || !hasMore;
+    els.btnStop.hidden = !isFetching;
+  } else {
+    els.fetchControls.hidden = true;
+  }
+}
+
+async function sendToActiveTab(message) {
+  if (!activeTabId) return null;
+  try {
+    return await chrome.tabs.sendMessage(activeTabId, message);
+  } catch {
+    return null;
+  }
+}
+
+async function refreshTabStatus() {
+  try {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    if (!tab?.id) {
+      renderStatus(null);
+      return;
+    }
+    activeTabId = tab.id;
+    const status = await chrome.tabs.sendMessage(tab.id, { type: 'CHRONOCHAT_GET_STATUS' });
+    renderStatus(status);
+  } catch {
+    renderStatus(null);
+  }
+}
+
+async function init() {
+  currentSettings = await getSettings();
+  applyLabels(currentSettings.language);
+  syncControlsFromSettings(currentSettings);
+
+  els.btnLangPt.addEventListener('click', async () => {
+    currentSettings = await saveSettings({ language: 'pt-BR' });
+    applyLabels('pt-BR');
+    syncControlsFromSettings(currentSettings);
+    refreshTabStatus();
+  });
+
+  els.btnLangEn.addEventListener('click', async () => {
+    currentSettings = await saveSettings({ language: 'en' });
+    applyLabels('en');
+    syncControlsFromSettings(currentSettings);
+    refreshTabStatus();
+  });
+
+  els.toggleEnabled.addEventListener('change', async () => {
+    currentSettings = await saveSettings({ enabled: els.toggleEnabled.checked });
+    syncControlsFromSettings(currentSettings);
+    setTimeout(refreshTabStatus, 150);
+  });
+
+  for (const card of els.modeCards) {
+    card.addEventListener('click', async () => {
+      currentSettings = await saveSettings({ displayMode: card.dataset.mode });
+      syncControlsFromSettings(currentSettings);
+    });
+  }
+
+  for (const cell of els.posCells) {
+    cell.addEventListener('click', async () => {
+      currentSettings = await saveSettings({ positionPreset: cell.dataset.pos });
+      syncControlsFromSettings(currentSettings);
+    });
+  }
+
+  els.btnResetPos.addEventListener('click', async () => {
+    currentSettings = await saveSettings({ positionPreset: 'bottom-left' });
+    syncControlsFromSettings(currentSettings);
+  });
+
+  for (const chip of els.themeChips) {
+    chip.addEventListener('click', async () => {
+      currentSettings = await saveSettings({ themePreset: chip.dataset.theme });
+      syncControlsFromSettings(currentSettings);
+    });
+  }
+
+  els.rangeOpacity.addEventListener('input', () => {
+    const pct = Number(els.rangeOpacity.value);
+    els.valOpacity.textContent = `${pct}%`;
+    debouncedSave({ themePreset: 'custom', bgOpacity: Math.round(pct) / 100 });
+  });
+
+  els.rangeFontSize.addEventListener('input', () => {
+    const px = Number(els.rangeFontSize.value);
+    els.valFontSize.textContent = `${px}px`;
+    debouncedSave({ fontSize: px });
+  });
+
+  els.rangeDuration.addEventListener('input', () => {
+    const sec = Number(els.rangeDuration.value);
+    els.valDuration.textContent = `${sec}s`;
+    debouncedSave({ baseDurationSec: sec });
+  });
+
+  els.toggleHeatmap.addEventListener('change', async () => {
+    const on = els.toggleHeatmap.checked;
+    currentSettings = await saveSettings({
+      heatmapEnabled: on,
+      timelineStyle: on && currentSettings.timelineStyle === 'disabled' ? 'full' : currentSettings.timelineStyle
+    });
+  });
+
+  els.toggleSpoiler.addEventListener('change', async () => {
+    currentSettings = await saveSettings({ spoilerBlurEnabled: els.toggleSpoiler.checked });
+  });
+
+  els.toggleMuteChannel.addEventListener('change', async () => {
+    if (!activeChannelName) return;
+    const list = Array.isArray(currentSettings.blockedChannels) ? [...currentSettings.blockedChannels] : [];
+    const targetLower = activeChannelName.toLowerCase();
+    const filtered = list.filter((c) => String(c).toLowerCase() !== targetLower);
+    if (els.toggleMuteChannel.checked) {
+      filtered.push(activeChannelName);
+    }
+    currentSettings = await saveSettings({ blockedChannels: filtered });
+    setTimeout(refreshTabStatus, 180);
+  });
+
+  els.btnSimulate.addEventListener('click', async () => {
+    await sendToActiveTab({ type: 'CHRONOCHAT_TRIGGER_DEMO' });
+  });
+
+  els.btnReload.addEventListener('click', async () => {
+    await sendToActiveTab({ type: 'CHRONOCHAT_RELOAD_COMMENTS' });
+    setTimeout(refreshTabStatus, 250);
+  });
+
+  els.btnLoadMore.addEventListener('click', async () => {
+    await sendToActiveTab({ type: 'CHRONOCHAT_LOAD_MORE', extraCount: 500 });
+    setTimeout(refreshTabStatus, 150);
+  });
+
+  els.btnLoadAll.addEventListener('click', async () => {
+    await sendToActiveTab({ type: 'CHRONOCHAT_LOAD_ALL' });
+    setTimeout(refreshTabStatus, 150);
+  });
+
+  els.btnStop.addEventListener('click', async () => {
+    await sendToActiveTab({ type: 'CHRONOCHAT_STOP_LOADING' });
+    setTimeout(refreshTabStatus, 150);
+  });
+
+  els.btnOptions.addEventListener('click', () => {
+    chrome.runtime.openOptionsPage();
+  });
+
+  await refreshTabStatus();
+  const pollId = setInterval(refreshTabStatus, 800);
+  window.addEventListener('unload', () => clearInterval(pollId));
+}
+
+init();

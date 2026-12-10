@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ChronoChat for YouTube — Personalização Completa</title>
+  <link rel="stylesheet" href="./options.css">
+</head>
+<body>
+  <div class="app-shell">
+    <!-- Top Bar -->
+    <header class="topbar">
+      <div class="topbar-brand">
+        <img src="../../assets/icons/icon48.png" alt="" width="30" height="30" class="brand-logo">
+        <div>
+          <h1>ChronoChat for YouTube</h1>
+          <p id="options-subtitle" class="subtitle">Personalização extrema em tempo real</p>
+        </div>
+      </div>
+      <div class="topbar-right">
+        <span id="saved-toast" class="saved-toast" hidden>Salvo ✓</span>
+        <div class="lang-switch">
+          <button type="button" id="opt-lang-pt" class="lang-btn">🇧🇷 PT-BR</button>
+          <button type="button" id="opt-lang-en" class="lang-btn">🇺🇸 EN</button>
+        </div>
+      </div>
+    </header>
+
+    <div class="workspace">
+      <!-- Sidebar Tabs -->
+      <nav class="sidebar" aria-label="Options Navigation">
+        <button type="button" class="nav-tab active" data-tab="appearance">
+          <span>🎨</span> <span data-i18n="tabAppearance">Aparência &amp; Temas</span>
+        </button>
+        <button type="button" class="nav-tab" data-tab="behavior">
+          <span>⚡</span> <span data-i18n="tabBehavior">Comportamento &amp; Sync</span>
+        </button>
+        <button type="button" class="nav-tab" data-tab="filters">
+          <span>🛡️</span> <span data-i18n="tabFilters">Filtros &amp; Anti-Spoiler</span>
+        </button>
+        <button type="button" class="nav-tab" data-tab="extras">
+          <span>🔥</span> <span data-i18n="tabExtras">Extras &amp; Heatmap</span>
+        </button>
+        <button type="button" class="nav-tab" data-tab="shortcuts">
+          <span>⌨️</span> <span data-i18n="tabShortcuts">Atalhos &amp; Backup</span>
+        </button>
+      </nav>
+
+      <!-- Main Tab Panels -->
+      <main class="panels">
+        <!-- TAB 1: Appearance & Themes -->
+        <section class="tab-panel active" data-panel="appearance">
+          <div class="card">
+            <div class="card-head">
+              <h2 class="card-title" data-i18n="themeLabel">Tema Visual</h2>
+              <span id="badge-custom-theme" class="pill-badge" hidden>Custom</span>
+            </div>
+            <div class="theme-gallery" id="theme-gallery">
+              <button type="button" class="theme-tile" data-theme="glass">
+                <span class="tile-swatch" style="background: linear-gradient(135deg, #0f121d 60%, #ff3b5c 60%)"></span>
+                <span data-i18n="themeGlass">Glass Dark</span>
+              </button>
+              <button type="button" class="theme-tile" data-theme="youtube-native">
+                <span class="tile-swatch" style="background: linear-gradient(135deg, #0f0f0f 60%, #ff0000 60%)"></span>
+                <span data-i18n="themeYoutubeNative">YouTube Nativo</span>
+              </button>
+              <button type="button" class="theme-tile" data-theme="cyber-neon">
+                <span class="tile-swatch" style="background: linear-gradient(135deg, #090a16 60%, #00f5d4 60%)"></span>
+                <span data-i18n="themeCyberNeon">Cyber Neon</span>
+              </button>
+              <button type="button" class="theme-tile" data-theme="minimal">
+                <span class="tile-swatch" style="background: linear-gradient(135deg, #121212 60%, #38bdf8 60%)"></span>
+                <span data-i18n="themeMinimal">Minimal</span>
+              </button>
+              <button type="button" class="theme-tile" data-theme="rpg-parchment">
+                <span class="tile-swatch" style="background: linear-gradient(135deg, #2a1f16 60%, #eab308 60%)"></span>
+                <span data-i18n="themeRpgParchment">RPG Dark</span>
+              </button>
+              <button type="button" class="theme-tile" data-theme="high-contrast">
+                <span class="tile-swatch" style="background: linear-gradient(135deg, #000000 60%, #facc15 60%)"></span>
+                <span data-i18n="themeHighContrast">Alto Contraste</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title" data-i18n="colorsStyleTitle">Cores, Vidro &amp; Bordas</h2>
+            <div class="grid-2">
+              <div class="field-row">
+                <label for="opt-bg-color" data-i18n="bgColorLabel">Cor de fundo</label>
+                <input type="color" id="opt-bg-color">
+              </div>
+              <div class="field-row">
+                <label for="opt-text-color" data-i18n="textColorLabel">Cor do texto</label>
+                <input type="color" id="opt-text-color">
+              </div>
+              <div class="field-row">
+                <label for="opt-accent-color" data-i18n="accentColorLabel">Cor de destaque</label>
+                <input type="color" id="opt-accent-color">
+              </div>
+              <div class="field-row">
+                <label for="opt-border-color" data-i18n="borderColorLabel">Cor da borda</label>
+                <input type="color" id="opt-border-color">
+              </div>
+            </div>
+
+            <div class="slider-row">
+              <div class="slider-head"><label for="opt-bg-opacity" data-i18n="bgOpacityLabel">Opacidade do fundo</label><span id="val-bg-opacity" class="val-pill">72%</span></div>
+              <input type="range" id="opt-bg-opacity" min="0" max="100" step="2">
+            </div>
+            <div class="slider-row">
+              <div class="slider-head"><label for="opt-backdrop-blur" data-i18n="backdropBlurLabel">Desfoque (Blur)</label><span id="val-backdrop-blur" class="val-pill">14px</span></div>
+              <input type="range" id="opt-backdrop-blur" min="0" max="24" step="1">
+            </div>
+            <div class="slider-row">
+              <div class="slider-head"><label for="opt-border-width" data-i18n="borderWidthLabel">Espessura da borda</label><span id="val-border-width" class="val-pill">1px</span></div>
+              <input type="range" id="opt-border-width" min="0" max="5" step="0.5">
+            </div>
+            <div class="slider-row">
+              <div class="slider-head"><label for="opt-border-radius" data-i18n="borderRadiusLabel">Arredondamento</label><span id="val-border-radius" class="val-pill">14px</span></div>
+              <input type="range" id="opt-border-radius" min="0" max="32" step="1">
+            </div>
+            <div class="slider-row">
+              <div class="slider-head"><label for="opt-shadow-intensity" data-i18n="shadowIntensityLabel">Intensidade da sombra</label><span id="val-shadow-intensity" class="val-pill">45%</span></div>
+              <input type="range" id="opt-shadow-intensity" min="0" max="100" step="5">
+            </div>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title" data-i18n="typographyTitle">Tipografia &amp; Dimensões</h2>
+            <div class="field-row">
+              <label for="opt-font-family" data-i18n="fontFamilyLabel">Fonte</label>
+              <select id="opt-font-family">
+                <option value="system" data-i18n="fontSystem">System UI</option>
+                <option value="sans" data-i18n="fontSans">Inter / Sans</option>
+                <option value="mono" data-i18n="fontMono">Monospace</option>
+                <option value="serif" data-i18n="fontSerif">Serif / RPG</option>
+                <option value="fun" data-i18n="fontFun">Comic / Fun</option>
+              </select>
+            </div>
+            <div class="slider-row">
+              <div class="slider-head"><label for="opt-font-size" data-i18n="fontSizeLabel">Tamanho da fonte</label><span id="val-font-size" class="val-pill">13px</span></div>
+              <input type="range" id="opt-font-size" min="10" max="28" step="1">
+            </div>
+            <div class="slider-row">
+              <div class="slider-head"><label for="opt-max-width" data-i18n="maxWidthLabel">Largura máxima</label><span id="val-max-width" class="val-pill">360px</span></div>
+              <input type="range" id="opt-max-width" min="220" max="700" step="10">
+            </div>
+            <div class="slider-row">
+              <div class="slider-head"><label for="opt-max-lines" data-i18n="maxLinesLabel">Máximo de linhas</label><span id="val-max-lines" class="val-pill">4</span></div>
+              <input type="range" id="opt-max-lines" min="1" max="8" step="1">
+            </div>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title" data-i18n="visibleElementsTitle">Elementos Visíveis no Balão</h2>
+            <div class="check-grid">
+              <label class="check-item"><input type="checkbox" id="opt-show-avatar"> <span data-i18n="showAvatarLabel">Mostrar avatar</span></label>
+              <label class="check-item"><input type="checkbox" id="opt-show-author"> <span data-i18n="showAuthorLabel">Mostrar autor</span></label>
+              <label class="check-item"><input type="checkbox" id="opt-show-likes"> <span data-i18n="showLikesLabel">Mostrar likes</span></label>
+              <label class="check-item"><input type="checkbox" id="opt-show-ts"> <span data-i18n="showTimestampBadgeLabel">Mostrar tempo</span></label>
+              <label class="check-item"><input type="checkbox" id="opt-show-heart"> <span data-i18n="showCreatorHeartLabel">Mostrar ❤️ criador</span></label>
+              <label class="check-item"><input type="checkbox" id="opt-show-pinned"> <span data-i18n="showPinnedBadgeLabel">Mostrar 📌 fixado</span></label>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title" data-i18n="animationsTitle">Animações</h2>
+            <div class="field-row">
+              <label for="opt-anim-type" data-i18n="animationTypeLabel">Tipo de animação</label>
+              <select id="opt-anim-type">
+                <option value="fade" data-i18n="animFade">Fade</option>
+                <option value="slide-up" data-i18n="animSlideUp">Slide Up</option>
+                <option value="slide-side" data-i18n="animSlideSide">Slide Lateral</option>
+                <option value="pop" data-i18n="animPop">Pop</option>
+                <option value="none" data-i18n="animNone">Nenhuma</option>
+              </select>
+            </div>
+            <div class="slider-row">
+              <div class="slider-head"><label for="opt-anim-speed" data-i18n="animationSpeedLabel">Velocidade</label><span id="val-anim-speed" class="val-pill">240ms</span></div>
+              <input type="range" id="opt-anim-speed" min="80" max="800" step="20">
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 2: Behavior & Synchronization -->
+        <section class="tab-panel" data-panel="behavior">
+          <div class="card">
+            <h2 class="card-title" data-i18n="displayModeLabel">Modo de Exibição &amp; Posição</h2>
+            <div class="field-row">
+              <label for="opt-display-mode" data-i18n="displayModeLabel">Modo de exibição</label>
+              <select id="opt-display-mode">
+                <option value="pill" data-i18n="modePill">Pill</option>
+                <option value="stack" data-i18n="modeStack">Live Stack</option>
+                <option value="danmaku" data-i18n="modeDanmaku">Danmaku</option>
+                <option value="spotlight" data-i18n="modeSpotlight">Spotlight</option>
+              </select>
+            </div>
+
+            <div class="pos-row">
+              <div>
+                <div class="field-label" data-i18n="positionLabel">Posição no Player</div>
+                <p id="opt-custom-pos-note" class="hint" hidden data-i18n="positionCustomBadge">Posição Personalizada (Arrastada)</p>
+                <button type="button" id="opt-reset-pos" class="btn-secondary small-btn" hidden data-i18n="positionResetBtn">Resetar</button>
+              </div>
+              <div class="mini-grid-3x3" id="opt-pos-grid">
+                <button type="button" class="pos-dot" data-pos="top-left"></button>
+                <button type="button" class="pos-dot" data-pos="top-center"></button>
+                <button type="button" class="pos-dot" data-pos="top-right"></button>
+                <button type="button" class="pos-dot" data-pos="middle-left"></button>
+                <button type="button" class="pos-dot" data-pos="middle-center"></button>
+                <button type="button" class="pos-dot" data-pos="middle-right"></button>
+                <button type="button" class="pos-dot" data-pos="bottom-left"></button>
+                <button type="button" class="pos-dot" data-pos="bottom-center"></button>
+                <button type="button" class="pos-dot" data-pos="bottom-right"></button>
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title" data-i18n="timingSectionTitle">Tempo &amp; Sincronização</h2>
+            <div class="slider-row">
+              <div class="slider-head"><label for="opt-base-duration" data-i18n="baseDurationLabel">Duração base na tela</label><span id="val-base-duration" class="val-pill">5.5s</span></div>
+              <input type="range" id="opt-base-duration" min="2" max="20" step="0.5">
+            </div>
+            <label class="toggle-row"><span data-i18n="dynamicReadingLabel">Tempo dinâmico de leitura</span><input type="checkbox" id="opt-dynamic-reading"></label>
+            <div class="slider-row">
+              <div class="slider-head"><label for="opt-wps" data-i18n="wordsPerSecondLabel">Palavras por segundo</label><span id="val-wps" class="val-pill">3.2</span></div>
+              <input type="range" id="opt-wps" min="1.5" max="8" step="0.1">
+            </div>
+            <div class="slider-row">
+              <div class="slider-head"><label for="opt-time-offset" data-i18n="timeOffsetLabel">Ajuste fino de offset</label><span id="val-time-offset" class="val-pill">0s</span></div>
+              <input type="range" id="opt-time-offset" min="-5" max="5" step="0.5">
+            </div>
+            <div class="slider-row">
+              <div class="slider-head"><label for="opt-max-simultaneous" data-i18n="maxSimultaneousLabel">Máximo simultâneo</label><span id="val-max-simultaneous" class="val-pill">3</span></div>
+              <input type="range" id="opt-max-simultaneous" min="1" max="10" step="1">
+            </div>
+            <div class="field-row">
+              <label for="opt-priority" data-i18n="priorityModeLabel">Prioridade de exibição</label>
+              <select id="opt-priority">
+                <option value="top-likes" data-i18n="priorityTopLikes">Mais curtidos</option>
+                <option value="chronological" data-i18n="priorityChrono">Cronológico</option>
+                <option value="random" data-i18n="priorityRandom">Aleatório</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title" data-i18n="smartBehaviorsTitle">Comportamentos Inteligentes</h2>
+            <label class="toggle-row"><span data-i18n="hoverToFreezeLabel">Hover-to-Freeze</span><input type="checkbox" id="opt-hover-freeze"></label>
+            <label class="toggle-row"><span data-i18n="hideOnControlsHoverLabel">Suavizar nos controles</span><input type="checkbox" id="opt-hide-controls"></label>
+            <label class="toggle-row"><span data-i18n="hideOnPauseLabel">Esconder na pausa</span><input type="checkbox" id="opt-hide-pause"></label>
+            <label class="toggle-row"><span data-i18n="hideDuringAdsLabel">Esconder em anúncios</span><input type="checkbox" id="opt-hide-ads"></label>
+            <div class="field-row">
+              <label for="opt-click-action" data-i18n="clickActionLabel">Ação ao clicar no balão</label>
+              <select id="opt-click-action">
+                <option value="scroll-to-comment" data-i18n="clickScroll">Rolar até comentários</option>
+                <option value="expand" data-i18n="clickExpand">Expandir texto</option>
+                <option value="none" data-i18n="clickNone">Nenhuma ação</option>
+              </select>
+            </div>
+          </div>
+        </section>
+
+        <!-- TAB 3: Filters, Performance & Anti-Spoiler -->
+        <section class="tab-panel" data-panel="filters">
+          <div class="card">
+            <h2 class="card-title" data-i18n="fetchingPerfTitle">Coleta &amp; Desempenho</h2>
+            <div class="field-row">
+              <label for="opt-limit" data-i18n="fetchLimitLabel">Limite inicial de carregamento</label>
+              <select id="opt-limit">
+                <option value="200">200</option>
+                <option value="400">400</option>
+                <option value="1000">1000</option>
+                <option value="2000">2000</option>
+                <option value="5000">5000</option>
+                <option value="0" data-i18n="limitUnlimited">Ilimitado (Todos)</option>
+              </select>
+            </div>
+            <div class="field-row">
+              <div class="col-info">
+                <label for="opt-sort" data-i18n="sortOrderLabel">Ordenação</label>
+                <p class="hint" data-i18n="sortNewestHint"></p>
+              </div>
+              <select id="opt-sort">
+                <option value="top" data-i18n="sortTop">Principais (Top)</option>
+                <option value="newest" data-i18n="sortNewest">Mais recentes (Newest)</option>
+              </select>
+            </div>
+            <label class="toggle-row">
+              <div class="col-info">
+                <span data-i18n="includeRepliesLabel">Incluir respostas</span>
+                <p class="hint" data-i18n="includeRepliesHint"></p>
+              </div>
+              <input type="checkbox" id="opt-replies">
+            </label>
+            <div class="grid-3">
+              <div class="field-col">
+                <label for="opt-min-likes" data-i18n="minLikesLabel">Likes mínimos</label>
+                <input type="number" id="opt-min-likes" min="0" step="1">
+              </div>
+              <div class="field-col">
+                <label for="opt-min-len" data-i18n="minTextLengthLabel">Mín. caracteres</label>
+                <input type="number" id="opt-min-len" min="0" step="1">
+              </div>
+              <div class="field-col">
+                <label for="opt-max-len" data-i18n="maxTextLengthLabel">Máx. caracteres</label>
+                <input type="number" id="opt-max-len" min="0" step="10">
+              </div>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title" data-i18n="antiSpoilerTitle">Proteção Anti-Spoiler</h2>
+            <label class="toggle-row"><span data-i18n="spoilerBlurToggle">Anti-Spoiler global</span><input type="checkbox" id="opt-spoiler-blur"></label>
+            <div class="tag-input-row">
+              <input type="text" id="input-spoiler-tag" data-i18n-placeholder="spoilerPlaceholder" placeholder="Ex: morre, plot twist...">
+              <button type="button" id="btn-add-spoiler" class="btn-secondary" data-i18n="addTagBtn">Adicionar</button>
+            </div>
+            <div id="spoiler-tags-list" class="tag-chips"></div>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title" data-i18n="mutedChannelsTitle">Canais Silenciados</h2>
+            <div class="tag-input-row">
+              <input type="text" id="input-muted-channel" data-i18n-placeholder="mutedChannelPlaceholder" placeholder="Nome do canal...">
+              <button type="button" id="btn-add-channel" class="btn-secondary" data-i18n="addTagBtn">Adicionar</button>
+            </div>
+            <ul id="muted-channels-list" class="muted-list"></ul>
+          </div>
+        </section>
+
+        <!-- TAB 4: Extras & Heatmap -->
+        <section class="tab-panel" data-panel="extras">
+          <div class="card">
+            <h2 class="card-title" data-i18n="timelineSectionTitle">Timeline / Barra de Progresso</h2>
+            <label class="toggle-row"><span data-i18n="heatmapToggle">Mapa de calor na timeline</span><input type="checkbox" id="opt-hm-enabled"></label>
+            <label class="toggle-row"><span data-i18n="hideYoutubeHeatmapLabel">Ocultar heatmap nativo do YouTube</span><input type="checkbox" id="opt-hide-yt-heatmap"></label>
+            <div class="field-row">
+              <label for="opt-timeline-style" data-i18n="timelineStyleLabel">Estilo visual da timeline</label>
+              <select id="opt-timeline-style">
+                <option value="curve-only" data-i18n="styleCurveOnly">Apenas Curva (Limpo)</option>
+                <option value="markers-only" data-i18n="styleMarkersOnly">Apenas Marcadores Sutis</option>
+                <option value="full" data-i18n="styleFull">Completo</option>
+                <option value="disabled" data-i18n="styleDisabled">Desativado</option>
+              </select>
+            </div>
+            <label class="toggle-row"><span data-i18n="timelineUltraCleanLabel">Modo Ultra Limpo</span><input type="checkbox" id="opt-ultra-clean"></label>
+            <label class="toggle-row"><span data-i18n="heatmapTooltipLabel">Tooltip no hover</span><input type="checkbox" id="opt-hm-tooltip"></label>
+            <div class="field-row">
+              <label for="opt-hm-color" data-i18n="heatmapColorLabel">Cor do Heatmap</label>
+              <input type="color" id="opt-hm-color">
+            </div>
+            <div class="slider-row">
+              <div class="slider-head"><label for="opt-hm-height" data-i18n="heatmapHeightLabel">Altura do Heatmap</label><span id="val-hm-height" class="val-pill">24px</span></div>
+              <input type="range" id="opt-hm-height" min="14" max="48" step="2">
+            </div>
+            <div class="slider-row">
+              <div class="slider-head"><label for="opt-hm-opacity" data-i18n="heatmapOpacityLabel">Opacidade do Heatmap</label><span id="val-hm-opacity" class="val-pill">55%</span></div>
+              <input type="range" id="opt-hm-opacity" min="15" max="100" step="5">
+            </div>
+            <div class="slider-row">
+              <div class="slider-head"><label for="opt-marker-density" data-i18n="markerDensityLabel">Densidade de Marcadores</label><span id="val-marker-density" class="val-pill">3/5</span></div>
+              <input type="range" id="opt-marker-density" min="1" max="5" step="1">
+            </div>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title" data-i18n="radarQuickTitle">Radar &amp; Botão Rápido</h2>
+            <label class="toggle-row"><span data-i18n="radarButtonEnabledLabel">Botão de Radar no player</span><input type="checkbox" id="opt-radar-btn"></label>
+            <label class="toggle-row"><span data-i18n="quickTimestampBtnEnabledLabel">Botão + Tempo nos comentários</span><input type="checkbox" id="opt-quick-ts-btn"></label>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title" data-i18n="hypeSoundTitle">Som Pop Hype</h2>
+            <label class="toggle-row"><span data-i18n="hypeSoundEnabledLabel">Tocar som em Top Hype</span><input type="checkbox" id="opt-hype-sound"></label>
+            <div class="slider-row">
+              <div class="slider-head"><label for="opt-hype-volume" data-i18n="hypeSoundVolumeLabel">Volume</label><span id="val-hype-volume" class="val-pill">35%</span></div>
+              <input type="range" id="opt-hype-volume" min="5" max="100" step="5">
+            </div>
+            <div class="field-row">
+              <label for="opt-hype-threshold" data-i18n="hypeLikeThresholdLabel">Likes mínimos Top Hype</label>
+              <input type="number" id="opt-hype-threshold" min="1" step="5">
+            </div>
+            <button type="button" id="btn-test-sound" class="btn-secondary" data-i18n="testSoundBtn">🔊 Testar Som</button>
+          </div>
+        </section>
+
+        <!-- TAB 5: Shortcuts & Backup -->
+        <section class="tab-panel" data-panel="shortcuts">
+          <div class="card">
+            <h2 class="card-title" data-i18n="shortcutsTitle">Atalhos de Teclado</h2>
+            <div class="field-row">
+              <label for="sc-toggle-overlay" data-i18n="shortcutToggleOverlay">Ligar / desligar overlay</label>
+              <input type="text" id="sc-toggle-overlay" class="shortcut-input" data-sc="toggleOverlay" readonly>
+            </div>
+            <div class="field-row">
+              <label for="sc-toggle-heatmap" data-i18n="shortcutToggleHeatmap">Ligar / desligar heatmap</label>
+              <input type="text" id="sc-toggle-heatmap" class="shortcut-input" data-sc="toggleHeatmap" readonly>
+            </div>
+            <div class="field-row">
+              <label for="sc-toggle-radar" data-i18n="shortcutToggleRadar">Abrir / fechar Radar</label>
+              <input type="text" id="sc-toggle-radar" class="shortcut-input" data-sc="toggleRadar" readonly>
+            </div>
+            <div class="field-row">
+              <label for="sc-next-hype" data-i18n="shortcutNextHype">Próximo pico de Hype</label>
+              <input type="text" id="sc-next-hype" class="shortcut-input" data-sc="nextHype" readonly>
+            </div>
+            <div class="field-row">
+              <label for="sc-prev-hype" data-i18n="shortcutPrevHype">Pico anterior de Hype</label>
+              <input type="text" id="sc-prev-hype" class="shortcut-input" data-sc="prevHype" readonly>
+            </div>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title" data-i18n="backupTitle">Backup, Idioma &amp; Padrões</h2>
+            <label class="toggle-row"><span data-i18n="enabledLabel">Ativar ChronoChat</span><input type="checkbox" id="opt-enabled"></label>
+            <label class="toggle-row"><span data-i18n="debugModeToggle">Modo Debug (Console F12)</span><input type="checkbox" id="opt-debug"></label>
+            <div class="field-row">
+              <label for="opt-language" data-i18n="languageLabel">Idioma</label>
+              <select id="opt-language">
+                <option value="pt-BR">Português (Brasil)</option>
+                <option value="en">English</option>
+              </select>
+            </div>
+
+            <div class="backup-actions">
+              <button type="button" id="btn-export-json" class="btn-secondary" data-i18n="exportJsonBtn">Exportar Configurações (.json)</button>
+              <button type="button" id="btn-import-json" class="btn-secondary" data-i18n="importJsonBtn">Importar Configurações (.json)</button>
+              <input type="file" id="file-import-json" accept=".json,application/json" hidden>
+            </div>
+            <p id="import-status" class="hint" hidden></p>
+
+            <button type="button" id="btn-reset-defaults" class="btn-danger" data-i18n="resetDefaultsBtn">Restaurar Padrões de Fábrica</button>
+          </div>
+        </section>
+      </main>
+
+      <!-- Live Interactive Preview Panel -->
+      <aside class="preview-pane">
+        <div class="preview-card-shell">
+          <div class="preview-header">
+            <h2 class="card-title" data-i18n="livePreviewTitle">Preview Interativo ao Vivo</h2>
+            <button type="button" id="btn-replay-anim" class="btn-mini">▶ Replay</button>
+          </div>
+
+          <div class="mock-player" id="mock-player">
+            <div class="mock-video-bg">
+              <span class="mock-play-badge">16:9 HD</span>
+            </div>
+
+            <!-- Live Positioned Overlay Preview -->
+            <div class="mock-stage" id="mock-stage">
+              <article class="mock-bubble" id="mock-bubble">
+                <div class="mock-bubble-head" id="mock-bubble-head">
+                  <span class="mock-avatar" id="mock-avatar">CC</span>
+                  <span class="mock-ts" id="mock-ts">01:23:45</span>
+                  <span class="mock-author" id="mock-author">@ChronoFan</span>
+                  <span class="mock-badges" id="mock-badges">
+                    <span id="mock-pinned">📌</span>
+                    <span id="mock-heart">❤️</span>
+                    <span id="mock-likes">👍 248</span>
+                  </span>
+                </div>
+                <p class="mock-text" id="mock-text">
+                  Esse momento do podcast foi absurdo! A virada na conversa aos 1:23:45 mudou tudo no episódio inteiro.
+                </p>
+              </article>
+            </div>
+
+            <!-- Mini Timeline Heatmap Preview -->
+            <div class="mock-timeline" id="mock-timeline">
+              <svg viewBox="0 0 200 24" preserveAspectRatio="none" class="mock-hm-svg" id="mock-hm-svg">
+                <path id="mock-hm-area" d="M 0 24 C 25 22, 40 6, 60 12 C 80 18, 110 3, 130 9 C 155 16, 175 10, 200 24 Z"></path>
+              </svg>
+              <div class="mock-progress-bar">
+                <div class="mock-progress-fill"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  </div>
+
+  <script type="module" src="./options.js"></script>
+</body>
+</html>

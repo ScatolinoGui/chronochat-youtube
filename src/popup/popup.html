@@ -1,0 +1,185 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ChronoChat for YouTube</title>
+  <link rel="stylesheet" href="./popup.css">
+</head>
+<body>
+  <main class="popup-root">
+    <!-- Header -->
+    <header class="popup-header">
+      <div class="brand">
+        <img src="../../assets/icons/icon48.png" alt="" class="brand-icon" width="26" height="26">
+        <div>
+          <h1 class="brand-title">ChronoChat</h1>
+          <p id="app-tagline" class="brand-tagline">Comentários sincronizados</p>
+        </div>
+      </div>
+      <div class="header-actions">
+        <div class="lang-pills" role="group" aria-label="Language">
+          <button type="button" id="btn-lang-pt" class="lang-btn" data-lang="pt-BR" title="Português (Brasil)">🇧🇷</button>
+          <button type="button" id="btn-lang-en" class="lang-btn" data-lang="en" title="English">🇺🇸</button>
+        </div>
+        <label class="switch" title="On / Off">
+          <input type="checkbox" id="toggle-enabled">
+          <span class="switch-track"></span>
+        </label>
+      </div>
+    </header>
+
+    <!-- Live Status Card -->
+    <section class="card status-card" aria-live="polite">
+      <div class="status-top">
+        <div class="status-row">
+          <span id="status-dot" class="status-dot" data-state="idle"></span>
+          <span id="status-text" class="status-text">Aguardando vídeo do YouTube...</span>
+        </div>
+        <button type="button" id="btn-reload" class="btn-mini">🔄 Recarregar</button>
+      </div>
+      <div id="youtube-total" class="youtube-total" hidden></div>
+
+      <div id="fetch-controls" class="fetch-controls" hidden>
+        <button type="button" id="btn-load-more" class="btn-secondary">Carregar +500</button>
+        <button type="button" id="btn-load-all" class="btn-secondary">Carregar todos</button>
+        <button type="button" id="btn-stop" class="btn-stop" hidden>Parar</button>
+      </div>
+    </section>
+
+    <!-- Simulate Balloon CTA -->
+    <button type="button" id="btn-simulate" class="btn-simulate">🧪 Simular Balão Agora</button>
+
+    <!-- Display Modes (4 Cards) -->
+    <section class="card">
+      <div id="label-mode" class="card-label">Modo de exibição</div>
+      <div class="mode-grid" id="mode-grid">
+        <button type="button" class="mode-card" data-mode="pill">
+          <span class="mode-icon">💊</span>
+          <span class="mode-name" data-i18n="modePill">Pill</span>
+        </button>
+        <button type="button" class="mode-card" data-mode="stack">
+          <span class="mode-icon">💬</span>
+          <span class="mode-name" data-i18n="modeStack">Live Stack</span>
+        </button>
+        <button type="button" class="mode-card" data-mode="danmaku">
+          <span class="mode-icon">⚡</span>
+          <span class="mode-name" data-i18n="modeDanmaku">Danmaku</span>
+        </button>
+        <button type="button" class="mode-card" data-mode="spotlight">
+          <span class="mode-icon">🎬</span>
+          <span class="mode-name" data-i18n="modeSpotlight">Spotlight</span>
+        </button>
+      </div>
+    </section>
+
+    <!-- Visual Position 3x3 Mini-Player + Theme Chips -->
+    <section class="card two-col">
+      <div class="col-block">
+        <div class="col-head">
+          <span id="label-position" class="card-label">Posição</span>
+          <button type="button" id="btn-reset-pos" class="link-btn" hidden>Resetar</button>
+        </div>
+        <div class="mini-player" id="pos-grid" role="group" aria-label="Position Grid">
+          <button type="button" class="pos-cell" data-pos="top-left" title="Top Left"></button>
+          <button type="button" class="pos-cell" data-pos="top-center" title="Top Center"></button>
+          <button type="button" class="pos-cell" data-pos="top-right" title="Top Right"></button>
+          <button type="button" class="pos-cell" data-pos="middle-left" title="Middle Left"></button>
+          <button type="button" class="pos-cell" data-pos="middle-center" title="Middle Center"></button>
+          <button type="button" class="pos-cell" data-pos="middle-right" title="Middle Right"></button>
+          <button type="button" class="pos-cell" data-pos="bottom-left" title="Bottom Left"></button>
+          <button type="button" class="pos-cell" data-pos="bottom-center" title="Bottom Center"></button>
+          <button type="button" class="pos-cell" data-pos="bottom-right" title="Bottom Right"></button>
+        </div>
+        <div id="custom-pos-badge" class="custom-pos-badge" hidden>Posição Personalizada (Arrastada)</div>
+      </div>
+
+      <div class="col-block">
+        <div id="label-theme" class="card-label">Tema Visual</div>
+        <div class="theme-chips" id="theme-chips">
+          <button type="button" class="theme-chip" data-theme="glass" title="Glass Dark">
+            <span class="swatch" style="background: linear-gradient(135deg, #0f121d 55%, #ff3b5c 55%)"></span>
+            <span class="chip-name">Glass</span>
+          </button>
+          <button type="button" class="theme-chip" data-theme="youtube-native" title="YouTube Native">
+            <span class="swatch" style="background: linear-gradient(135deg, #0f0f0f 55%, #ff0000 55%)"></span>
+            <span class="chip-name">Native</span>
+          </button>
+          <button type="button" class="theme-chip" data-theme="cyber-neon" title="Cyber Neon">
+            <span class="swatch" style="background: linear-gradient(135deg, #090a16 55%, #00f5d4 55%)"></span>
+            <span class="chip-name">Neon</span>
+          </button>
+          <button type="button" class="theme-chip" data-theme="minimal" title="Minimal">
+            <span class="swatch" style="background: linear-gradient(135deg, #121212 55%, #38bdf8 55%)"></span>
+            <span class="chip-name">Minimal</span>
+          </button>
+          <button type="button" class="theme-chip" data-theme="rpg-parchment" title="RPG Dark">
+            <span class="swatch" style="background: linear-gradient(135deg, #2a1f16 55%, #eab308 55%)"></span>
+            <span class="chip-name">RPG</span>
+          </button>
+          <button type="button" class="theme-chip" data-theme="high-contrast" title="High Contrast">
+            <span class="swatch" style="background: linear-gradient(135deg, #000000 55%, #facc15 55%)"></span>
+            <span class="chip-name">Contrast</span>
+          </button>
+        </div>
+      </div>
+    </section>
+
+    <!-- Quick Sliders & Toggles -->
+    <section class="card">
+      <div class="range-row">
+        <div class="range-head">
+          <label id="label-opacity" for="range-opacity">Opacidade</label>
+          <span id="val-opacity" class="range-val">72%</span>
+        </div>
+        <input type="range" id="range-opacity" min="15" max="100" step="2">
+      </div>
+
+      <div class="range-row">
+        <div class="range-head">
+          <label id="label-fontsize" for="range-fontsize">Tamanho da Fonte</label>
+          <span id="val-fontsize" class="range-val">13px</span>
+        </div>
+        <input type="range" id="range-fontsize" min="10" max="28" step="1">
+      </div>
+
+      <div class="range-row">
+        <div class="range-head">
+          <label id="label-duration" for="range-duration">Duração na Tela</label>
+          <span id="val-duration" class="range-val">5.5s</span>
+        </div>
+        <input type="range" id="range-duration" min="2" max="20" step="0.5">
+      </div>
+
+      <label class="toggle-row" for="toggle-heatmap">
+        <span id="label-heatmap">Mapa de calor na timeline</span>
+        <input type="checkbox" id="toggle-heatmap">
+      </label>
+
+      <label class="toggle-row" for="toggle-spoiler">
+        <span id="label-spoiler">Anti-Spoiler (ocultar futuros)</span>
+        <input type="checkbox" id="toggle-spoiler">
+      </label>
+
+      <label class="toggle-row" for="toggle-mute-channel" id="row-mute-channel">
+        <span id="label-mute-channel">Desativar neste Canal</span>
+        <input type="checkbox" id="toggle-mute-channel">
+      </label>
+    </section>
+
+    <!-- Footer -->
+    <footer class="popup-footer">
+      <button type="button" id="btn-options" class="btn-options">⚙️ Abrir Personalização Completa</button>
+      <a
+        id="github-link"
+        class="github-link"
+        href="https://github.com/ScatolinoGui/chronochat-youtube"
+        target="_blank"
+        rel="noopener noreferrer"
+      >GitHub Open Source</a>
+    </footer>
+  </main>
+
+  <script type="module" src="./popup.js"></script>
+</body>
+</html>
