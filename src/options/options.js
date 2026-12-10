@@ -4,6 +4,11 @@
  */
 
 import {
+  exportBookmarksBackup,
+  getBookmarksStats,
+  importBookmarksBackup
+} from '../shared/bookmarks-store.js';
+import {
   getManifestVersion,
   queryTabs,
   sendTabMessage
@@ -113,6 +118,7 @@ const els = {
   ultraClean: document.getElementById('opt-ultra-clean'),
   hmTooltip: document.getElementById('opt-hm-tooltip'),
   peakSummary: document.getElementById('opt-peak-summary'),
+  transcriptPeakSummary: document.getElementById('opt-transcript-peak-summary'),
   hmColor: document.getElementById('opt-hm-color'),
   hexHmColor: document.getElementById('hex-hm-color'),
   hmHeight: document.getElementById('opt-hm-height'),
@@ -121,6 +127,9 @@ const els = {
   valHmOpacity: document.getElementById('val-hm-opacity'),
   markerDensity: document.getElementById('opt-marker-density'),
   valMarkerDensity: document.getElementById('val-marker-density'),
+  bookmarkMarkers: document.getElementById('opt-bookmark-markers'),
+  bookmarkMarkerColor: document.getElementById('opt-bookmark-marker-color'),
+  hexBookmarkMarkerColor: document.getElementById('hex-bookmark-marker-color'),
   radarBtn: document.getElementById('opt-radar-btn'),
   quickTsBtn: document.getElementById('opt-quick-ts-btn'),
   editorMode: document.getElementById('opt-editor-mode'),
@@ -132,6 +141,10 @@ const els = {
   btnTestSound: document.getElementById('btn-test-sound'),
   screenshotEnabled: document.getElementById('opt-screenshot-enabled'),
   subScreenshot: document.getElementById('sub-screenshot'),
+  screenshotMode: document.getElementById('opt-screenshot-mode'),
+  subScreenshotCard: document.getElementById('sub-screenshot-card'),
+  screenshotCardTheme: document.getElementById('opt-screenshot-card-theme'),
+  screenshotCardContext: document.getElementById('opt-screenshot-card-context'),
   screenshotAction: document.getElementById('opt-screenshot-action'),
   screenshotFormat: document.getElementById('opt-screenshot-format'),
   screenshotWatermark: document.getElementById('opt-screenshot-watermark'),
@@ -139,6 +152,11 @@ const els = {
   shortcutInputs: Array.from(document.querySelectorAll('.shortcut-input')),
   cacheStatusText: document.getElementById('cache-status-text'),
   btnClearCache: document.getElementById('btn-clear-cache'),
+  bookmarksStatsText: document.getElementById('bookmarks-stats-text'),
+  btnExportBookmarks: document.getElementById('btn-export-bookmarks'),
+  btnImportBookmarks: document.getElementById('btn-import-bookmarks'),
+  fileImportBookmarks: document.getElementById('file-import-bookmarks'),
+  bookmarksImportStatus: document.getElementById('bookmarks-import-status'),
   enabled: document.getElementById('opt-enabled'),
   debug: document.getElementById('opt-debug'),
   btnExportJson: document.getElementById('btn-export-json'),
@@ -445,6 +463,7 @@ function populateAllControls(s) {
   els.ultraClean.checked = Boolean(s.timelineUltraClean);
   els.hmTooltip.checked = s.heatmapTooltipEnabled !== false;
   els.peakSummary.checked = s.peakSummaryEnabled !== false;
+  els.transcriptPeakSummary.checked = s.transcriptInPeakSummary !== false;
   els.hmColor.value = colorToHex(s.heatmapColor || s.accentColor, '#ff3b5c');
   els.hexHmColor.textContent = els.hmColor.value;
   els.hmHeight.value = String(s.heatmapHeightPx ?? 24);
@@ -453,6 +472,9 @@ function populateAllControls(s) {
   els.valHmOpacity.textContent = `${els.hmOpacity.value}%`;
   els.markerDensity.value = String(s.markerDensity ?? 3);
   els.valMarkerDensity.textContent = `${els.markerDensity.value}/5`;
+  els.bookmarkMarkers.checked = s.bookmarkMarkersEnabled !== false;
+  els.bookmarkMarkerColor.value = colorToHex(s.bookmarkMarkerColor, '#22c55e');
+  els.hexBookmarkMarkerColor.textContent = els.bookmarkMarkerColor.value;
   els.radarBtn.checked = Boolean(s.radarButtonEnabled);
   els.quickTsBtn.checked = Boolean(s.quickTimestampBtnEnabled);
   els.editorMode.checked = s.editorModeEnabled !== false;
@@ -465,6 +487,13 @@ function populateAllControls(s) {
   const shotOn = s.screenshotEnabled !== false;
   els.screenshotEnabled.checked = shotOn;
   setSubControlsEnabled(els.subScreenshot, shotOn);
+  const shotMode = s.screenshotMode === 'card-only' ? 'card-only' : 'video-frame';
+  els.screenshotMode.value = shotMode;
+  setSubControlsEnabled(els.subScreenshotCard, shotOn && shotMode === 'card-only');
+  els.screenshotCardTheme.value = ['dark', 'light', 'transparent'].includes(s.screenshotCardTheme)
+    ? s.screenshotCardTheme
+    : 'dark';
+  els.screenshotCardContext.checked = s.screenshotCardShowContext !== false;
   els.screenshotAction.value = s.screenshotAction || 'copy';
   els.screenshotFormat.value = s.screenshotFormat === 'jpeg' ? 'jpeg' : 'png';
   els.screenshotWatermark.checked = Boolean(s.screenshotWatermark);
@@ -737,6 +766,7 @@ function bindTabs() {
     }
     if (target === 'shortcuts') {
       refreshCacheStats();
+      refreshBookmarksStats();
     }
   };
 
@@ -750,6 +780,28 @@ function bindTabs() {
   }
 }
 
+async function refreshBookmarksStats() {
+  if (!els.bookmarksStatsText) return;
+  const lang = currentSettings?.language || 'pt-BR';
+  try {
+    const { total, videoCount } = await getBookmarksStats();
+    if (total === 0) {
+      els.bookmarksStatsText.textContent = t('bookmarksCountZero', {}, lang);
+    } else if (total === 1) {
+      els.bookmarksStatsText.textContent = t('bookmarksCountSingle', {}, lang);
+    } else {
+      const locale = lang === 'en' ? 'en-US' : 'pt-BR';
+      els.bookmarksStatsText.textContent = t(
+        'bookmarksCountText',
+        { count: total.toLocaleString(locale), videos: videoCount.toLocaleString(locale) },
+        lang
+      );
+    }
+  } catch {
+    els.bookmarksStatsText.textContent = t('bookmarksCountZero', {}, lang);
+  }
+}
+
 function bindEvents() {
   // Language switchers
   const setLang = async (lang) => {
@@ -758,6 +810,7 @@ function bindEvents() {
     renderSupportArea(lang);
     populateAllControls(currentSettings);
     refreshCacheStats();
+    refreshBookmarksStats();
   };
   els.langPt.addEventListener('click', () => setLang('pt-BR'));
   els.langEn.addEventListener('click', () => setLang('en'));
@@ -951,6 +1004,7 @@ function bindEvents() {
   bindCheck(els.ultraClean, 'timelineUltraClean');
   bindCheck(els.hmTooltip, 'heatmapTooltipEnabled');
   bindCheck(els.peakSummary, 'peakSummaryEnabled');
+  bindCheck(els.transcriptPeakSummary, 'transcriptInPeakSummary');
   els.hmColor.addEventListener('input', () => {
     els.hexHmColor.textContent = els.hmColor.value;
     debouncedSave({ heatmapColor: els.hmColor.value });
@@ -958,6 +1012,11 @@ function bindEvents() {
   bindSimpleRange(els.hmHeight, els.valHmHeight, 'heatmapHeightPx', (v) => v, 'px');
   bindSimpleRange(els.hmOpacity, els.valHmOpacity, 'heatmapOpacity', (v) => v, '%');
   bindSimpleRange(els.markerDensity, els.valMarkerDensity, 'markerDensity', (v) => v, '/5');
+  bindCheck(els.bookmarkMarkers, 'bookmarkMarkersEnabled');
+  els.bookmarkMarkerColor.addEventListener('input', () => {
+    els.hexBookmarkMarkerColor.textContent = els.bookmarkMarkerColor.value;
+    debouncedSave({ bookmarkMarkerColor: els.bookmarkMarkerColor.value });
+  });
   bindCheck(els.radarBtn, 'radarButtonEnabled');
   bindCheck(els.quickTsBtn, 'quickTimestampBtnEnabled');
   bindCheck(els.editorMode, 'editorModeEnabled');
@@ -969,9 +1028,20 @@ function bindEvents() {
   els.hypeThreshold.addEventListener('change', () => applyAndSave({ hypeLikeThreshold: Math.max(1, Number(els.hypeThreshold.value) || 50) }));
   els.btnTestSound.addEventListener('click', playTestHypeSound);
   els.screenshotEnabled.addEventListener('change', () => {
-    setSubControlsEnabled(els.subScreenshot, els.screenshotEnabled.checked);
-    applyAndSave({ screenshotEnabled: els.screenshotEnabled.checked });
+    const on = els.screenshotEnabled.checked;
+    setSubControlsEnabled(els.subScreenshot, on);
+    setSubControlsEnabled(els.subScreenshotCard, on && els.screenshotMode.value === 'card-only');
+    applyAndSave({ screenshotEnabled: on });
   });
+  els.screenshotMode.addEventListener('change', () => {
+    const mode = els.screenshotMode.value === 'card-only' ? 'card-only' : 'video-frame';
+    setSubControlsEnabled(els.subScreenshotCard, els.screenshotEnabled.checked && mode === 'card-only');
+    applyAndSave({ screenshotMode: mode });
+  });
+  els.screenshotCardTheme.addEventListener('change', () => {
+    applyAndSave({ screenshotCardTheme: els.screenshotCardTheme.value });
+  });
+  bindCheck(els.screenshotCardContext, 'screenshotCardShowContext');
   els.screenshotAction.addEventListener('change', () => applyAndSave({ screenshotAction: els.screenshotAction.value }));
   els.screenshotFormat.addEventListener('change', () => applyAndSave({ screenshotFormat: els.screenshotFormat.value }));
   bindCheck(els.screenshotWatermark, 'screenshotWatermark');
@@ -1031,6 +1101,73 @@ function bindEvents() {
 
   bindCheck(els.enabled, 'enabled');
   bindCheck(els.debug, 'debugMode');
+
+  els.btnExportBookmarks.addEventListener('click', async () => {
+    const backup = await exportBookmarksBackup();
+    const json = JSON.stringify(backup, null, 2);
+    const blob = new Blob([json], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement('a');
+    a.href = url;
+    a.download = `chronochat-bookmarks-${new Date().toISOString().slice(0, 10)}.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+  });
+
+  els.btnImportBookmarks.addEventListener('click', () => {
+    els.fileImportBookmarks.value = '';
+    els.fileImportBookmarks.click();
+  });
+
+  els.fileImportBookmarks.addEventListener('change', async () => {
+    const file = els.fileImportBookmarks.files?.[0];
+    if (!file) return;
+    const lang = currentSettings?.language || 'pt-BR';
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text);
+      const rawItems = Array.isArray(parsed) ? parsed : parsed?.items;
+      if (!Array.isArray(rawItems)) {
+        throw new Error('Invalid bookmarks backup');
+      }
+
+      const currentStats = await getBookmarksStats();
+      if (currentStats.total > 0) {
+        const confirmed = window.confirm(
+          t(
+            'bookmarksImportConfirmPrompt',
+            { existing: currentStats.total, incoming: rawItems.length },
+            lang
+          )
+        );
+        if (!confirmed) return;
+      }
+
+      const result = await importBookmarksBackup(rawItems, { mode: 'merge' });
+      await refreshBookmarksStats();
+      els.bookmarksImportStatus.hidden = false;
+      els.bookmarksImportStatus.textContent = t(
+        'bookmarksImportSuccessNotice',
+        { added: result.added, updated: result.updated },
+        lang
+      );
+      showSavedNotice();
+
+      try {
+        const tabs = await queryTabs({ url: 'https://www.youtube.com/*' });
+        await Promise.all(
+          tabs.map((tab) =>
+            sendTabMessage(tab.id, { type: 'CHRONOCHAT_BOOKMARKS_UPDATED' }).catch(() => {})
+          )
+        );
+      } catch {
+        // Ignore tab notification errors.
+      }
+    } catch {
+      els.bookmarksImportStatus.hidden = false;
+      els.bookmarksImportStatus.textContent = t('bookmarksImportErrorNotice', {}, lang);
+    }
+  });
 
   els.btnExportJson.addEventListener('click', () => {
     const json = JSON.stringify(currentSettings, null, 2);

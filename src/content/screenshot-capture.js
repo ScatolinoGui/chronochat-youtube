@@ -1,13 +1,69 @@
 /**
- * Local HTML5 Canvas screenshot capture combining the current YouTube <video> frame
- * and a rendered comment card (plus optional discreet footer watermark).
+ * Local HTML5 Canvas screenshot capture supporting:
+ * - Video frame + comment bubble overlay
+ * - Editorial Clean Card (dark, light, and transparent PNG) rendered at 2x scale
  */
 
-import { logger } from '../shared/defaults.js';
+import { logger, SCREENSHOT_CARD_THEMES, SCREENSHOT_MODES } from '../shared/defaults.js';
 import { t } from '../shared/i18n.js';
 import { formatTimestamp, sanitizeHttpsUrl, stripLeadingRedundantTimestamp } from '../shared/timestamp-parser.js';
 
 const AVATAR_TIMEOUT_MS = 1200;
+
+const CLEAN_CARD_PALETTES = Object.freeze({
+  dark: Object.freeze({
+    outerBg: '#0b0f17',
+    outerPad: 40,
+    cardBg: '#131823',
+    cardBorder: '#232c3d',
+    text: '#eef2f8',
+    muted: '#8f9bb3',
+    divider: 'rgba(255, 255, 255, 0.1)',
+    shadow: 'rgba(0, 0, 0, 0.48)'
+  }),
+  light: Object.freeze({
+    outerBg: '#eef2f7',
+    outerPad: 40,
+    cardBg: '#ffffff',
+    cardBorder: '#dce3ec',
+    text: '#111827',
+    muted: '#526071',
+    divider: 'rgba(17, 24, 39, 0.1)',
+    shadow: 'rgba(15, 23, 42, 0.14)'
+  })
+});
+
+/**
+ * Resolves effective mode, card theme, and image format (forcing PNG for transparent cards).
+ * @param {{ settings?: object, modeOverride?: { screenshotMode?: string, screenshotCardTheme?: string } | null }} [params]
+ * @returns {{ mode: 'video-frame' | 'card-only', cardTheme: 'dark' | 'light' | 'transparent', format: 'png' | 'jpeg' }}
+ */
+export function resolveScreenshotExportSpec({ settings = {}, modeOverride = null } = {}) {
+  const rawMode = modeOverride?.screenshotMode ?? settings.screenshotMode;
+  const mode = SCREENSHOT_MODES.includes(rawMode) ? rawMode : 'video-frame';
+  const rawTheme = modeOverride?.screenshotCardTheme ?? settings.screenshotCardTheme;
+  const cardTheme = SCREENSHOT_CARD_THEMES.includes(rawTheme) ? rawTheme : 'dark';
+  const format =
+    mode === 'card-only' && cardTheme === 'transparent'
+      ? 'png'
+      : settings.screenshotFormat === 'jpeg'
+        ? 'jpeg'
+        : 'png';
+
+  return { mode, cardTheme, format };
+}
+
+/**
+ * Computes editorial Clean Card width between 540px and 680px based on comment length.
+ * @param {number} textLength
+ * @returns {number}
+ */
+export function computeCleanCardWidth(textLength) {
+  const len = Math.max(0, Number(textLength) || 0);
+  if (len <= 90) return 540;
+  if (len >= 260) return 680;
+  return Math.round(540 + ((len - 90) / 170) * 140);
+}
 
 /**
  * Scales video frame dimensions proportionally into [maxWidth x maxHeight].
@@ -81,7 +137,6 @@ export function wrapCanvasText(measureWidthFn, text, maxWidth, maxLines = 6) {
         }
       }
 
-      // Split single oversized token when narrower width is exceeded.
       if (measureWidthFn(word) > limitWidth) {
         let chunk = '';
         for (const ch of word) {
@@ -128,18 +183,6 @@ export function wrapCanvasText(measureWidthFn, text, maxWidth, maxLines = 6) {
 
 /**
  * Computes card (x, y) on the canvas from 3x3 preset, spotlight mode, or custom %.
- * @param {{
- *   positionPreset: string,
- *   customPosition?: { xPercent?: number, yPercent?: number },
- *   displayMode?: string,
- *   canvasWidth: number,
- *   canvasHeight: number,
- *   cardWidth: number,
- *   cardHeight: number,
- *   margin?: number,
- *   bottomReserve?: number
- * }} params
- * @returns {{ x: number, y: number }}
  */
 export function resolveCardRect({
   positionPreset,
@@ -223,11 +266,19 @@ function drawRoundedRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
+function clipTextToWidth(ctx, text, maxWidth) {
+  const str = String(text || '');
+  if (!str || maxWidth <= 10) return '';
+  if (ctx.measureText(str).width <= maxWidth) return str;
+  let clipped = str;
+  while (clipped.length > 1 && ctx.measureText(`${clipped}...`).width > maxWidth) {
+    clipped = clipped.slice(0, -1);
+  }
+  return `${clipped}...`;
+}
+
 /**
  * Loads an avatar URL with crossOrigin='anonymous' so Canvas export is never tainted.
- * Returns null immediately on timeout, network error, or missing CORS headers.
- * @param {string | null | undefined} avatarUrl
- * @returns {Promise<HTMLImageElement | null>}
  */
 function loadCorsSafeAvatar(avatarUrl) {
   const safeUrl = sanitizeHttpsUrl(avatarUrl);
@@ -357,46 +408,356 @@ function getWatchVideoTitle() {
   const titleNode =
     document.querySelector('h1.ytd-watch-metadata yt-formatted-string') ||
     document.querySelector('#title h1 yt-formatted-string');
-  const raw = titleNode?.textContent?.trim() || document.title.replace(/\s*-\s*YouTube$/i, '').trim();
-  return raw;
+  return titleNode?.textContent?.trim() || document.title.replace(/\s*-\s*YouTube$/i, '').trim();
+}
+
+function getWatchChannelName() {
+  const el = document.querySelector(
+    'ytd-watch-metadata ytd-channel-name #text a, #owner #channel-name a, #upload-info #channel-name a'
+  );
+  return el?.textContent?.trim() || '';
+}
+
+function resolveDisplayText(entry, settings) {
+  if (settings?.stripLeadingTimestamp !== false) {
+    return stripLeadingRedundantTimestamp(entry.text || '', entry.timestampSec) || entry.text || '';
+  }
+  return entry.lineText || entry.text || '';
+}
+
+function drawCommentCardBody({
+  ctx,
+  entry,
+  avatarImg,
+  settings,
+  x,
+  y,
+  cardWidth,
+  cardHeight,
+  padX,
+  padY,
+  scale,
+  bodyLines,
+  lineHeight,
+  fontSizePx,
+  fontFamily,
+  avatarSize,
+  headerHeight,
+  hasHeader,
+  borderRadius,
+  borderWidth,
+  cardBg,
+  borderColor,
+  shadowColor,
+  shadowBlur,
+  shadowOffsetY,
+  textColor,
+  mutedColor,
+  accentColor
+}) {
+  ctx.save();
+  if (shadowColor) {
+    ctx.shadowColor = shadowColor;
+    ctx.shadowBlur = shadowBlur;
+    ctx.shadowOffsetY = shadowOffsetY;
+  }
+  drawRoundedRect(ctx, x, y, cardWidth, cardHeight, borderRadius);
+  ctx.fillStyle = cardBg;
+  ctx.fill();
+  ctx.restore();
+
+  if (borderWidth > 0 && borderColor) {
+    ctx.save();
+    drawRoundedRect(ctx, x, y, cardWidth, cardHeight, borderRadius);
+    ctx.lineWidth = borderWidth;
+    ctx.strokeStyle = borderColor;
+    ctx.stroke();
+    ctx.restore();
+  }
+
+  let cursorX = x + padX;
+  const headerGap = Math.round(10 * scale);
+  const headerCenterY = y + padY + (hasHeader ? Math.round((headerHeight - headerGap) / 2) : 0);
+
+  if (settings?.showAvatar !== false) {
+    const r = avatarSize / 2;
+    const cx = cursorX + r;
+    const cy = headerCenterY;
+    if (avatarImg) {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.closePath();
+      ctx.clip();
+      ctx.drawImage(avatarImg, cursorX, cy - r, avatarSize, avatarSize);
+      ctx.restore();
+    } else {
+      ctx.save();
+      ctx.beginPath();
+      ctx.arc(cx, cy, r, 0, Math.PI * 2);
+      ctx.fillStyle = accentColor;
+      ctx.fill();
+      ctx.fillStyle = '#ffffff';
+      ctx.font = `700 ${Math.round(12 * scale)}px ${fontFamily}`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      const initial = String(entry.author || 'C').trim().charAt(0).toUpperCase() || 'C';
+      ctx.fillText(initial, cx, cy + 1);
+      ctx.restore();
+    }
+    cursorX += avatarSize + Math.round(8 * scale);
+  }
+
+  if (settings?.showTimestampBadge !== false) {
+    const tsText = entry.timestampFormatted || formatTimestamp(entry.timestampSec || 0);
+    const tsFontSize = Math.round(fontSizePx * 0.85);
+    ctx.font = `700 ${tsFontSize}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
+    const tsTextWidth = ctx.measureText(tsText).width;
+    const badgePadX = Math.round(8 * scale);
+    const badgeW = tsTextWidth + badgePadX * 2;
+    const badgeH = Math.round(tsFontSize * 1.55);
+
+    ctx.save();
+    drawRoundedRect(ctx, cursorX, headerCenterY - badgeH / 2, badgeW, badgeH, Math.round(6 * scale));
+    ctx.fillStyle = accentColor;
+    ctx.fill();
+    ctx.fillStyle = '#ffffff';
+    ctx.textAlign = 'left';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(tsText, cursorX + badgePadX, headerCenterY + 0.5);
+    ctx.restore();
+
+    cursorX += badgeW + Math.round(8 * scale);
+  }
+
+  let rightX = x + cardWidth - padX;
+  const metaFontSize = Math.round(fontSizePx * 0.82);
+  ctx.font = `600 ${metaFontSize}px ${fontFamily}`;
+  const metaColor = mutedColor || textColor;
+
+  if (settings?.showLikes !== false && entry.likes > 0) {
+    const likesStr = String(entry.likesFormatted || entry.likes);
+    const likesW = ctx.measureText(likesStr).width;
+    const iconSz = Math.round(12 * scale);
+    rightX -= likesW;
+    ctx.save();
+    ctx.fillStyle = metaColor;
+    ctx.textBaseline = 'middle';
+    ctx.fillText(likesStr, rightX, headerCenterY + 0.5);
+    rightX -= iconSz + Math.round(4 * scale);
+    drawVectorThumb(ctx, rightX, headerCenterY - iconSz / 2, iconSz, metaColor);
+    ctx.restore();
+    rightX -= Math.round(10 * scale);
+  }
+
+  if (settings?.showCreatorHeart !== false && entry.isCreatorHearted) {
+    const heartSz = Math.round(13 * scale);
+    rightX -= heartSz / 2;
+    drawVectorHeart(ctx, rightX, headerCenterY, heartSz, '#ff3b5c');
+    rightX -= heartSz / 2 + Math.round(8 * scale);
+  }
+
+  if (settings?.showPinnedBadge !== false && entry.isPinned) {
+    const pinSz = Math.round(13 * scale);
+    rightX -= pinSz / 2;
+    drawVectorPin(ctx, rightX, headerCenterY, pinSz, metaColor);
+    rightX -= pinSz / 2 + Math.round(8 * scale);
+  }
+
+  if (settings?.showAuthor !== false && rightX - cursorX > Math.round(40 * scale)) {
+    const authorText = entry.author || 'Anonymous';
+    ctx.save();
+    ctx.font = `700 ${Math.round(fontSizePx * 0.92)}px ${fontFamily}`;
+    ctx.fillStyle = textColor;
+    ctx.textBaseline = 'middle';
+    const drawn = clipTextToWidth(ctx, authorText, rightX - cursorX - Math.round(8 * scale));
+    ctx.fillText(drawn, cursorX, headerCenterY + 0.5);
+    ctx.restore();
+  }
+
+  ctx.save();
+  ctx.font = `400 ${fontSizePx}px ${fontFamily}`;
+  ctx.fillStyle = textColor;
+  ctx.textBaseline = 'top';
+  let textY = y + padY + headerHeight;
+  for (const line of bodyLines) {
+    ctx.fillText(line, x + padX, textY);
+    textY += lineHeight;
+  }
+  ctx.restore();
 }
 
 /**
- * Captures the current video frame + styled comment card and executes copy/download.
+ * Renders an editorial Clean Card (dark, light, or transparent) onto an HTML5 Canvas
+ * at high-DPI scale without reading <video> pixels (works even on DRM-protected videos).
  *
- * @param {object} params
- * @param {HTMLVideoElement} params.videoEl
- * @param {HTMLElement} params.playerEl
- * @param {object} params.entry
- * @param {object} params.settings
- * @param {string | null} params.videoId
- * @param {(msg: string) => void} [params.onToast]
- * @returns {Promise<{ ok: boolean, copied?: boolean, downloaded?: boolean, reason?: string }>}
+ * @param {object} entry
+ * @param {object} settings
+ * @param {{ title?: string, channelName?: string }} [videoMeta]
+ * @returns {Promise<{ canvas: HTMLCanvasElement, width: number, height: number, cardTheme: string }>}
  */
-export async function captureCommentScreenshot({
-  videoEl,
-  playerEl,
-  entry,
-  settings,
-  videoId,
-  onToast
-}) {
-  const lang = settings?.language || 'pt-BR';
-  if (!videoEl || !entry) {
-    onToast?.(t('toastScreenshotNoComment', {}, lang));
-    return { ok: false, reason: 'missing' };
+export async function renderCleanCommentCard(entry, settings = {}, videoMeta = {}) {
+  const deviceScale = Math.min(3, Math.max(1, Number(settings?.screenshotCardScale) || 2));
+  const rawTheme = settings?.screenshotCardTheme;
+  const cardTheme = SCREENSHOT_CARD_THEMES.includes(rawTheme) ? rawTheme : 'dark';
+  const isTransparent = cardTheme === 'transparent';
+  const palette = isTransparent ? CLEAN_CARD_PALETTES.dark : CLEAN_CARD_PALETTES[cardTheme];
+
+  const cardBg = isTransparent
+    ? toRgba(settings?.bgColor || '#131823', Math.max(0.88, Number(settings?.bgOpacity) ?? 0.92))
+    : palette.cardBg;
+  const borderColor = isTransparent
+    ? (settings?.borderColor || '#232c3d')
+    : palette.cardBorder;
+  const textColor = isTransparent ? (settings?.textColor || '#eef2f8') : palette.text;
+  const mutedColor = isTransparent ? 'rgba(238, 242, 248, 0.78)' : palette.muted;
+  const accentColor = settings?.accentColor || '#ff3b5c';
+  const fontFamily =
+    settings?.fontFamily || 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+
+  const displayText = resolveDisplayText(entry, settings);
+  const cardWidth = computeCleanCardWidth(displayText.length);
+  const padX = 26;
+  const padY = 22;
+  const innerWidth = cardWidth - padX * 2;
+  const fontSizePx = Math.min(20, Math.max(14, Math.round((Number(settings?.fontSize) || 14) * 1.12)));
+  const lineHeight = Math.round(fontSizePx * 1.48);
+
+  const measureCanvas = document.createElement('canvas');
+  const measureCtx = measureCanvas.getContext('2d');
+  measureCtx.font = `400 ${fontSizePx}px ${fontFamily}`;
+  const bodyLines = wrapCanvasText(
+    (str) => measureCtx.measureText(str).width,
+    displayText,
+    innerWidth,
+    14
+  );
+
+  const avatarSize = 30;
+  const hasHeader =
+    settings?.showAvatar !== false ||
+    settings?.showTimestampBadge !== false ||
+    settings?.showAuthor !== false ||
+    (settings?.showLikes !== false && entry.likes > 0) ||
+    (settings?.showPinnedBadge !== false && entry.isPinned) ||
+    (settings?.showCreatorHeart !== false && entry.isCreatorHearted);
+  const headerHeight = hasHeader ? Math.round(Math.max(avatarSize, fontSizePx * 1.4) + 14) : 0;
+
+  const videoTitle = String(videoMeta?.title || '').trim();
+  const channelName = String(videoMeta?.channelName || '').trim();
+  const showWatermark = Boolean(settings?.screenshotWatermark);
+  const showContextFooter =
+    !isTransparent &&
+    settings?.screenshotCardShowContext !== false &&
+    Boolean(videoTitle || channelName || showWatermark);
+  const footerHeight = showContextFooter ? 38 : 0;
+
+  const cardHeight = padY * 2 + headerHeight + bodyLines.length * lineHeight + footerHeight;
+  const outerPad = isTransparent ? 18 : palette.outerPad;
+  const logicalWidth = cardWidth + outerPad * 2;
+  const logicalHeight = cardHeight + outerPad * 2;
+
+  const canvas = document.createElement('canvas');
+  canvas.width = Math.round(logicalWidth * deviceScale);
+  canvas.height = Math.round(logicalHeight * deviceScale);
+  const ctx = canvas.getContext('2d');
+
+  ctx.save();
+  ctx.scale(deviceScale, deviceScale);
+
+  if (!isTransparent) {
+    ctx.fillStyle = palette.outerBg;
+    ctx.fillRect(0, 0, logicalWidth, logicalHeight);
+  } else {
+    ctx.clearRect(0, 0, logicalWidth, logicalHeight);
   }
 
+  const avatarImg = settings?.showAvatar !== false ? await loadCorsSafeAvatar(entry.avatarUrl) : null;
+  const borderRadius = isTransparent ? Math.min(24, Math.max(12, Number(settings?.borderRadius) ?? 16)) : 16;
+
+  drawCommentCardBody({
+    ctx,
+    entry,
+    avatarImg,
+    settings,
+    x: outerPad,
+    y: outerPad,
+    cardWidth,
+    cardHeight,
+    padX,
+    padY,
+    scale: 1,
+    bodyLines,
+    lineHeight,
+    fontSizePx,
+    fontFamily,
+    avatarSize,
+    headerHeight,
+    hasHeader,
+    borderRadius,
+    borderWidth: 1,
+    cardBg,
+    borderColor,
+    shadowColor: palette.shadow,
+    shadowBlur: isTransparent ? 18 : 28,
+    shadowOffsetY: isTransparent ? 6 : 10,
+    textColor,
+    mutedColor,
+    accentColor
+  });
+
+  if (showContextFooter) {
+    const dividerY = outerPad + cardHeight - padY - footerHeight + 14;
+    ctx.save();
+    ctx.strokeStyle = palette.divider;
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(outerPad + padX, dividerY);
+    ctx.lineTo(outerPad + cardWidth - padX, dividerY);
+    ctx.stroke();
+
+    const footerY = dividerY + 18;
+    ctx.font = `600 12px ${fontFamily}`;
+    ctx.textBaseline = 'middle';
+
+    let brandReserve = 0;
+    if (showWatermark) {
+      ctx.fillStyle = accentColor;
+      ctx.textAlign = 'right';
+      ctx.fillText('ChronoChat', outerPad + cardWidth - padX, footerY);
+      brandReserve = ctx.measureText('ChronoChat').width + 16;
+    }
+
+    const contextLabel = [channelName, videoTitle].filter(Boolean).join('  |  ');
+    if (contextLabel) {
+      ctx.fillStyle = palette.muted;
+      ctx.textAlign = 'left';
+      const clipped = clipTextToWidth(ctx, contextLabel, innerWidth - brandReserve);
+      ctx.fillText(clipped, outerPad + padX, footerY);
+    }
+    ctx.restore();
+  }
+
+  ctx.restore();
+
+  return {
+    canvas,
+    width: canvas.width,
+    height: canvas.height,
+    cardTheme
+  };
+}
+
+async function renderVideoFrameScreenshot({ videoEl, entry, settings }) {
   const { width, height } = computeTargetCanvasSize(videoEl.videoWidth, videoEl.videoHeight, 1920, 1080);
   const canvas = document.createElement('canvas');
   canvas.width = width;
   canvas.height = height;
   const ctx = canvas.getContext('2d');
   if (!ctx) {
-    return { ok: false, reason: 'no-context' };
+    return { canvas: null, reason: 'no-context' };
   }
 
-  // 1. Draw current <video> frame cleanly and fail fast on DRM-tainted pixels.
   try {
     ctx.fillStyle = '#000000';
     ctx.fillRect(0, 0, width, height);
@@ -404,18 +765,16 @@ export async function captureCommentScreenshot({
     ctx.getImageData(0, 0, 1, 1);
   } catch (err) {
     logger.warn('screenshot', 'Video frame protected or tainted:', err);
-    onToast?.(t('toastScreenshotDrmError', {}, lang));
-    return { ok: false, reason: 'drm' };
+    return { canvas: null, reason: 'drm' };
   }
 
-  // 2. Load avatar safely (CORS anonymous + short timeout, fallback to monogram).
   const avatarImg = settings.showAvatar ? await loadCorsSafeAvatar(entry.avatarUrl) : null;
 
-  // 3. Measure & draw comment card using configured theme/typography.
   const scale = Math.max(0.72, width / 1280);
   const fontSizePx = Math.round((Number(settings.fontSize) || 13) * 1.28 * scale);
   const lineHeight = Math.round(fontSizePx * 1.42);
-  const fontFamily = settings.fontFamily || 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
+  const fontFamily =
+    settings.fontFamily || 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif';
   const accentColor = settings.accentColor || '#ff3b5c';
   const textColor = settings.textColor || '#f8fafc';
   const bgColor = toRgba(settings.bgColor || '#0f121d', settings.bgOpacity ?? 0.8);
@@ -427,11 +786,7 @@ export async function captureCommentScreenshot({
   const cardWidth = Math.min(width - Math.round(48 * scale), Math.max(Math.round(280 * scale), baseCardWidth));
   const innerWidth = cardWidth - padX * 2;
 
-  const displayText =
-    settings.stripLeadingTimestamp !== false
-      ? stripLeadingRedundantTimestamp(entry.text || '', entry.timestampSec) || entry.text || ''
-      : (entry.lineText || entry.text || '');
-
+  const displayText = resolveDisplayText(entry, settings);
   ctx.font = `400 ${fontSizePx}px ${fontFamily}`;
   const bodyLines = wrapCanvasText(
     (str) => ctx.measureText(str).width,
@@ -469,147 +824,37 @@ export async function captureCommentScreenshot({
     bottomReserve: watermarkHeight
   });
 
-  // Card shadow & background
-  ctx.save();
-  ctx.shadowColor = `rgba(0, 0, 0, ${Math.min(0.85, (Number(settings.shadowIntensity) ?? 0.45) * 1.2)})`;
-  ctx.shadowBlur = Math.round(22 * scale);
-  ctx.shadowOffsetY = Math.round(6 * scale);
-  drawRoundedRect(ctx, x, y, cardWidth, cardHeight, borderRadius);
-  ctx.fillStyle = bgColor;
-  ctx.fill();
-  ctx.restore();
+  drawCommentCardBody({
+    ctx,
+    entry,
+    avatarImg,
+    settings,
+    x,
+    y,
+    cardWidth,
+    cardHeight,
+    padX,
+    padY,
+    scale,
+    bodyLines,
+    lineHeight,
+    fontSizePx,
+    fontFamily,
+    avatarSize,
+    headerHeight,
+    hasHeader,
+    borderRadius,
+    borderWidth,
+    cardBg: bgColor,
+    borderColor,
+    shadowColor: `rgba(0, 0, 0, ${Math.min(0.85, (Number(settings.shadowIntensity) ?? 0.45) * 1.2)})`,
+    shadowBlur: Math.round(22 * scale),
+    shadowOffsetY: Math.round(6 * scale),
+    textColor,
+    mutedColor: textColor,
+    accentColor
+  });
 
-  if (borderWidth > 0) {
-    ctx.save();
-    drawRoundedRect(ctx, x, y, cardWidth, cardHeight, borderRadius);
-    ctx.lineWidth = borderWidth;
-    ctx.strokeStyle = borderColor;
-    ctx.stroke();
-    ctx.restore();
-  }
-
-  // Header row
-  let cursorX = x + padX;
-  const headerCenterY = y + padY + (hasHeader ? Math.round((headerHeight - 9 * scale) / 2) : 0);
-
-  if (settings.showAvatar) {
-    const r = avatarSize / 2;
-    const cx = cursorX + r;
-    const cy = headerCenterY;
-    if (avatarImg) {
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.closePath();
-      ctx.clip();
-      ctx.drawImage(avatarImg, cursorX, cy - r, avatarSize, avatarSize);
-      ctx.restore();
-    } else {
-      ctx.save();
-      ctx.beginPath();
-      ctx.arc(cx, cy, r, 0, Math.PI * 2);
-      ctx.fillStyle = accentColor;
-      ctx.fill();
-      ctx.fillStyle = '#ffffff';
-      ctx.font = `700 ${Math.round(12 * scale)}px ${fontFamily}`;
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
-      const initial = String(entry.author || 'C').trim().charAt(0).toUpperCase() || 'C';
-      ctx.fillText(initial, cx, cy + 1);
-      ctx.restore();
-    }
-    cursorX += avatarSize + Math.round(8 * scale);
-  }
-
-  if (settings.showTimestampBadge) {
-    const tsText = entry.timestampFormatted || formatTimestamp(entry.timestampSec || 0);
-    const tsFontSize = Math.round(fontSizePx * 0.85);
-    ctx.font = `700 ${tsFontSize}px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace`;
-    const tsTextWidth = ctx.measureText(tsText).width;
-    const badgePadX = Math.round(8 * scale);
-    const badgeW = tsTextWidth + badgePadX * 2;
-    const badgeH = Math.round(tsFontSize * 1.55);
-
-    ctx.save();
-    drawRoundedRect(ctx, cursorX, headerCenterY - badgeH / 2, badgeW, badgeH, Math.round(6 * scale));
-    ctx.fillStyle = accentColor;
-    ctx.fill();
-    ctx.fillStyle = '#ffffff';
-    ctx.textAlign = 'left';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(tsText, cursorX + badgePadX, headerCenterY + 0.5);
-    ctx.restore();
-
-    cursorX += badgeW + Math.round(8 * scale);
-  }
-
-  // Right-side metadata (likes / heart / pinned)
-  let rightX = x + cardWidth - padX;
-  const metaFontSize = Math.round(fontSizePx * 0.82);
-  ctx.font = `600 ${metaFontSize}px ${fontFamily}`;
-
-  if (settings.showLikes && entry.likes > 0) {
-    const likesStr = String(entry.likesFormatted || entry.likes);
-    const likesW = ctx.measureText(likesStr).width;
-    const iconSz = Math.round(12 * scale);
-    rightX -= likesW;
-    ctx.save();
-    ctx.fillStyle = textColor;
-    ctx.globalAlpha = 0.9;
-    ctx.textBaseline = 'middle';
-    ctx.fillText(likesStr, rightX, headerCenterY + 0.5);
-    rightX -= iconSz + Math.round(4 * scale);
-    drawVectorThumb(ctx, rightX, headerCenterY - iconSz / 2, iconSz, textColor);
-    ctx.restore();
-    rightX -= Math.round(10 * scale);
-  }
-
-  if (settings.showCreatorHeart && entry.isCreatorHearted) {
-    const heartSz = Math.round(13 * scale);
-    rightX -= heartSz / 2;
-    drawVectorHeart(ctx, rightX, headerCenterY, heartSz, '#ff3b5c');
-    rightX -= heartSz / 2 + Math.round(8 * scale);
-  }
-
-  if (settings.showPinnedBadge && entry.isPinned) {
-    const pinSz = Math.round(13 * scale);
-    rightX -= pinSz / 2;
-    drawVectorPin(ctx, rightX, headerCenterY, pinSz, textColor);
-    rightX -= pinSz / 2 + Math.round(8 * scale);
-  }
-
-  if (settings.showAuthor && rightX - cursorX > Math.round(40 * scale)) {
-    const authorText = entry.author || 'Anonymous';
-    ctx.save();
-    ctx.font = `700 ${Math.round(fontSizePx * 0.92)}px ${fontFamily}`;
-    ctx.fillStyle = textColor;
-    ctx.globalAlpha = 0.95;
-    ctx.textBaseline = 'middle';
-    let drawn = authorText;
-    const maxAuthorW = rightX - cursorX - Math.round(8 * scale);
-    if (ctx.measureText(drawn).width > maxAuthorW) {
-      while (drawn.length > 1 && ctx.measureText(`${drawn}...`).width > maxAuthorW) {
-        drawn = drawn.slice(0, -1);
-      }
-      drawn = `${drawn}...`;
-    }
-    ctx.fillText(drawn, cursorX, headerCenterY + 0.5);
-    ctx.restore();
-  }
-
-  // Comment body lines
-  ctx.save();
-  ctx.font = `400 ${fontSizePx}px ${fontFamily}`;
-  ctx.fillStyle = textColor;
-  ctx.textBaseline = 'top';
-  let textY = y + padY + headerHeight;
-  for (const line of bodyLines) {
-    ctx.fillText(line, x + padX, textY);
-    textY += lineHeight;
-  }
-  ctx.restore();
-
-  // 4. Discreet optional footer watermark
   if (settings.screenshotWatermark) {
     const barH = Math.round(30 * scale);
     const barY = height - barH;
@@ -628,14 +873,7 @@ export async function captureCommentScreenshot({
 
     const title = getWatchVideoTitle();
     if (title) {
-      let clipped = title;
-      const maxTitleW = Math.max(80, width - brandW - Math.round(28 * scale));
-      if (ctx.measureText(clipped).width > maxTitleW) {
-        while (clipped.length > 1 && ctx.measureText(`${clipped}...`).width > maxTitleW) {
-          clipped = clipped.slice(0, -1);
-        }
-        clipped = `${clipped}...`;
-      }
+      const clipped = clipTextToWidth(ctx, title, Math.max(80, width - brandW - Math.round(28 * scale)));
       ctx.fillStyle = '#8f9bb3';
       ctx.textAlign = 'left';
       ctx.fillText(clipped, Math.round(14 * scale), centerBarY);
@@ -643,12 +881,56 @@ export async function captureCommentScreenshot({
     ctx.restore();
   }
 
-  // 5. Export PNG / JPEG and run configured action (copy / download / both)
+  return { canvas, reason: null };
+}
+
+/**
+ * Captures the comment screenshot (video frame + bubble OR Clean Card) and runs copy/download.
+ */
+export async function captureCommentScreenshot({
+  videoEl,
+  playerEl,
+  entry,
+  settings,
+  videoId,
+  modeOverride = null,
+  onToast
+}) {
+  const lang = settings?.language || 'pt-BR';
+  if (!entry) {
+    onToast?.(t('toastScreenshotNoComment', {}, lang));
+    return { ok: false, reason: 'missing' };
+  }
+
+  const { mode, cardTheme, format } = resolveScreenshotExportSpec({ settings, modeOverride });
+  let canvas = null;
+
+  if (mode === 'card-only') {
+    const cardResult = await renderCleanCommentCard(
+      entry,
+      { ...settings, screenshotMode: mode, screenshotCardTheme: cardTheme },
+      { title: getWatchVideoTitle(), channelName: getWatchChannelName() }
+    );
+    canvas = cardResult.canvas;
+  } else {
+    if (!videoEl) {
+      onToast?.(t('toastScreenshotNoComment', {}, lang));
+      return { ok: false, reason: 'missing' };
+    }
+    const frameResult = await renderVideoFrameScreenshot({ videoEl, entry, settings });
+    if (!frameResult.canvas) {
+      if (frameResult.reason === 'drm') {
+        onToast?.(t('toastScreenshotDrmError', {}, lang));
+      }
+      return { ok: false, reason: frameResult.reason || 'failed' };
+    }
+    canvas = frameResult.canvas;
+  }
+
   const action = settings.screenshotAction || 'copy';
-  const format = settings.screenshotFormat === 'jpeg' ? 'jpeg' : 'png';
   const filename = buildScreenshotFilename({
     videoId,
-    timestampSec: entry.timestampSec ?? videoEl.currentTime,
+    timestampSec: entry.timestampSec ?? videoEl?.currentTime ?? 0,
     format
   });
 
@@ -709,5 +991,5 @@ export async function captureCommentScreenshot({
     );
   }
 
-  return { ok: true, copied, downloaded, filename };
+  return { ok: true, copied, downloaded, filename, mode, cardTheme, format };
 }

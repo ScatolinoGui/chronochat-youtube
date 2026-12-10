@@ -3,7 +3,11 @@
  * representative comments) with optional Chrome Built-in AI (Summarizer API).
  */
 
-import { formatTimestamp, sanitizePlainText } from './timestamp-parser.js';
+import {
+  formatTimestamp,
+  sanitizePlainText,
+  stripLeadingRedundantTimestamp
+} from './timestamp-parser.js';
 
 const TS_INLINE_RE = /\b\d{1,3}:[0-5]\d(?::[0-5]\d)?\b/g;
 const URL_INLINE_RE = /https?:\/\/\S+/gi;
@@ -51,6 +55,15 @@ function cleanEntryText(raw) {
     .replace(TS_INLINE_RE, ' ')
     .replace(/\s+/g, ' ')
     .trim();
+}
+
+function cleanCommentDisplayText(entry, stripLeadingTimestamp = true) {
+  const raw = String(entry?.text || entry?.cleanText || entry?.fullText || '');
+  const stripped = stripLeadingTimestamp
+    ? stripLeadingRedundantTimestamp(raw, entry?.timestampSec)
+    : raw;
+  const normalized = sanitizePlainText(stripped || raw).replace(/\s+/g, ' ').trim();
+  return normalized || cleanEntryText(raw);
 }
 
 function tokenizeWords(cleanText) {
@@ -162,11 +175,12 @@ function jaccardSimilarity(tokensA, tokensB) {
  * @param {number} [maxCount]
  * @returns {Array<object>}
  */
-export function selectRepresentativeComments(entries, maxCount = 3) {
+export function selectRepresentativeComments(entries, maxCount = 3, options = {}) {
   if (!Array.isArray(entries) || entries.length === 0) return [];
+  const shouldStrip = options.stripLeadingTimestamp !== false;
 
   const ranked = [...entries]
-    .filter((e) => e && cleanEntryText(e.text || e.cleanText || '').length > 0)
+    .filter((e) => e && cleanCommentDisplayText(e, shouldStrip).length > 0)
     .sort((a, b) => {
       const aScore =
         (a.likes || 0) +
@@ -177,7 +191,7 @@ export function selectRepresentativeComments(entries, maxCount = 3) {
         (b.isCreatorHearted ? 50 : 0) +
         (b.isPinned ? 80 : 0);
       if (bScore !== aScore) return bScore - aScore;
-      return cleanEntryText(a.text || '').length - cleanEntryText(b.text || '').length;
+      return cleanCommentDisplayText(a, shouldStrip).length - cleanCommentDisplayText(b, shouldStrip).length;
     });
 
   const picked = [];
@@ -185,7 +199,7 @@ export function selectRepresentativeComments(entries, maxCount = 3) {
 
   for (const item of ranked) {
     if (picked.length >= maxCount) break;
-    const clean = cleanEntryText(item.text || item.cleanText || '');
+    const clean = cleanCommentDisplayText(item, shouldStrip);
     const tokenSet = new Set(tokenizeWords(clean).map((t) => t.norm));
 
     const isDuplicate = pickedTokenSets.some((prev) => jaccardSimilarity(prev, tokenSet) >= 0.55);
@@ -284,7 +298,9 @@ export function summarizePeakLocally(entries, options = {}) {
     topLikes,
     moodLabel: detectMoodSignal(list, totalLikes, language),
     terms: extractPeakTerms(list, 5),
-    representativeComments: selectRepresentativeComments(list, 3)
+    representativeComments: selectRepresentativeComments(list, 3, {
+      stripLeadingTimestamp: options.stripLeadingTimestamp !== false
+    })
   };
 }
 
@@ -347,4 +363,91 @@ export async function generateBuiltInSummary(entries, options = {}) {
       // Ignore cleanup errors.
     }
   }
+}
+
+/**
+ * Builds a structured plain-text context block for pasting into any external AI chat
+ * (Gemini, ChatGPT, Claude) containing video metadata, transcript snippet, and top comments.
+ * @param {{
+ *   videoTitle?: string,
+ *   channelName?: string,
+ *   peakTimestampSec?: number,
+ *   transcriptText?: string,
+ *   comments?: Array<object>,
+ *   language?: string,
+ *   maxComments?: number
+ * }} [params]
+ * @returns {string}
+ */
+export function buildAiPeakPromptContext({
+  videoTitle = '',
+  channelName = '',
+  peakTimestampSec = 0,
+  transcriptText = '',
+  comments = [],
+  language = 'pt-BR',
+  maxComments = 15,
+  stripLeadingTimestamp = true
+} = {}) {
+  const isEn = String(language || '').toLowerCase().startsWith('en');
+  const safeTitle = sanitizePlainText(String(videoTitle || '')).trim() || (isEn ? 'YouTube video' : 'Vídeo do YouTube');
+  const safeChannel = sanitizePlainText(String(channelName || '')).trim();
+  const tsText = formatTimestamp(Math.max(0, Number(peakTimestampSec) || 0));
+  const cleanTranscript = sanitizePlainText(String(transcriptText || '')).trim();
+
+  const lines = [];
+  lines.push(isEn ? `Video: ${safeTitle}` : `Vídeo: ${safeTitle}`);
+  if (safeChannel) {
+    lines.push(isEn ? `Channel: ${safeChannel}` : `Canal: ${safeChannel}`);
+  }
+  lines.push(isEn ? `Peak timestamp: ${tsText}` : `Momento do pico: ${tsText}`);
+  lines.push('');
+
+  if (cleanTranscript) {
+    lines.push(isEn ? 'Transcript around this moment:' : 'Fala neste trecho:');
+    lines.push(`"${cleanTranscript}"`);
+    lines.push('');
+  }
+
+  const rankedComments = (Array.isArray(comments) ? comments : [])
+    .filter((c) => c && cleanCommentDisplayText(c, stripLeadingTimestamp).length > 0)
+    .sort((a, b) => {
+      const aScore = (Number(a.likes) || 0) + (a.isCreatorHearted ? 50 : 0) + (a.isPinned ? 80 : 0);
+      const bScore = (Number(b.likes) || 0) + (b.isCreatorHearted ? 50 : 0) + (b.isPinned ? 80 : 0);
+      return bScore - aScore || (Number(a.timestampSec) || 0) - (Number(b.timestampSec) || 0);
+    })
+    .slice(0, Math.max(1, Number(maxComments) || 15));
+
+  if (rankedComments.length > 0) {
+    lines.push(
+      isEn
+        ? `Top comments in this segment (${rankedComments.length}):`
+        : `Principais comentários neste trecho (${rankedComments.length}):`
+    );
+    for (const c of rankedComments) {
+      const cTs = c.timestampFormatted || formatTimestamp(Math.max(0, Number(c.timestampSec) || 0));
+      const author = sanitizePlainText(String(c.author || 'Anonymous')).trim() || 'Anonymous';
+      const likes = Math.max(0, Number(c.likes) || 0);
+      const text = cleanCommentDisplayText(c, stripLeadingTimestamp);
+      const likesText = isEn ? `${likes} likes` : `${likes} curtidas`;
+      lines.push(`- [${cTs}] ${author} (${likesText}): ${text}`);
+    }
+    lines.push('');
+  }
+
+  if (cleanTranscript) {
+    lines.push(
+      isEn
+        ? 'Based on this transcript and audience comments, briefly summarize what happened in this scene and what the main reaction from viewers was.'
+        : 'Com base na transcrição e nos comentários acima, resuma de forma direta o que aconteceu nesta cena e qual foi a reação predominante do público.'
+    );
+  } else {
+    lines.push(
+      isEn
+        ? 'Based on the audience comments above, briefly summarize what happened in this scene and what the main reaction from viewers was.'
+        : 'Com base nos comentários acima, resuma de forma direta o que aconteceu nesta cena e qual foi a reação predominante do público.'
+    );
+  }
+
+  return lines.join('\n');
 }

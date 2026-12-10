@@ -48,6 +48,8 @@ export const PRIORITY_MODES = Object.freeze(['top-likes', 'chronological', 'rand
 export const CLICK_ACTIONS = Object.freeze(['scroll-to-comment', 'expand', 'none']);
 export const SORT_ORDERS = Object.freeze(['top', 'newest']);
 export const TIMELINE_STYLES = Object.freeze(['curve-only', 'markers-only', 'full', 'disabled']);
+export const SCREENSHOT_MODES = Object.freeze(['video-frame', 'card-only']);
+export const SCREENSHOT_CARD_THEMES = Object.freeze(['dark', 'light', 'transparent']);
 
 export const FONT_PRESETS = Object.freeze({
   system: 'system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif',
@@ -219,6 +221,9 @@ export const DEFAULT_SETTINGS = Object.freeze({
   markerDensity: 3, // 1 (sparse clusters) .. 5 (dense)
   heatmapTooltipEnabled: true,
   peakSummaryEnabled: true,
+  transcriptInPeakSummary: true,
+  bookmarkMarkersEnabled: true,
+  bookmarkMarkerColor: '#22c55e',
   radarButtonEnabled: true,
   radarAutoSync: false,
   quickTimestampBtnEnabled: true,
@@ -229,6 +234,10 @@ export const DEFAULT_SETTINGS = Object.freeze({
   screenshotAction: 'copy', // 'copy' | 'download' | 'copy-and-download'
   screenshotWatermark: false,
   screenshotFormat: 'png', // 'png' | 'jpeg'
+  screenshotMode: 'video-frame', // 'video-frame' | 'card-only'
+  screenshotCardTheme: 'dark', // 'dark' | 'light' | 'transparent'
+  screenshotCardShowContext: true,
+  screenshotCardScale: 2,
   editorModeEnabled: true,
   editorTopCount: 20, // 5 | 10 | 15 | 20 | 30 | 50
   editorFps: 30, // 24 | 25 | 29.97 | 30 | 60
@@ -246,7 +255,8 @@ export const DEFAULT_SETTINGS = Object.freeze({
     toggleRadar: 'Alt+R',
     nextHype: 'Alt+]',
     prevHype: 'Alt+[',
-    captureScreenshot: 'Alt+S'
+    captureScreenshot: 'Alt+S',
+    quickBookmark: 'Alt+B'
   },
 
   // Localization & observability

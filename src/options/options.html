@@ -420,6 +420,7 @@
               <label class="toggle-row"><span data-i18n="timelineUltraCleanLabel">Modo Ultra Limpo</span><input type="checkbox" id="opt-ultra-clean"></label>
               <label class="toggle-row"><span data-i18n="heatmapTooltipLabel">Tooltip no hover</span><input type="checkbox" id="opt-hm-tooltip"></label>
               <label class="toggle-row"><span data-i18n="peakSummaryEnabledLabel">Resumo de picos ao clicar no heatmap ou corte</span><input type="checkbox" id="opt-peak-summary"></label>
+              <label class="toggle-row"><span data-i18n="transcriptInPeakSummaryLabel">Incluir transcrição no resumo de picos</span><input type="checkbox" id="opt-transcript-peak-summary"></label>
               <div class="field-row">
                 <label for="opt-hm-color" data-i18n="heatmapColorLabel">Cor do Heatmap</label>
                 <span class="color-field-wrap">
@@ -439,6 +440,14 @@
                 <div class="slider-head"><label for="opt-marker-density" data-i18n="markerDensityLabel">Densidade de Marcadores</label><span id="val-marker-density" class="val-pill">3/5</span></div>
                 <input type="range" id="opt-marker-density" min="1" max="5" step="1">
               </div>
+            </div>
+            <label class="toggle-row"><span data-i18n="bookmarkMarkersEnabledLabel">Mostrar marcadores de salvos na timeline</span><input type="checkbox" id="opt-bookmark-markers"></label>
+            <div class="field-row">
+              <label for="opt-bookmark-marker-color" data-i18n="bookmarkMarkerColorLabel">Cor dos marcadores salvos</label>
+              <span class="color-field-wrap">
+                <code id="hex-bookmark-marker-color" class="color-hex">#22c55e</code>
+                <input type="color" id="opt-bookmark-marker-color">
+              </span>
             </div>
           </div>
 
@@ -474,6 +483,24 @@
             <h2 class="card-title" data-i18n="screenshotTitle">Captura de tela (print)</h2>
             <label class="toggle-row"><span data-i18n="screenshotEnabledLabel">Ativar botão e atalho de captura</span><input type="checkbox" id="opt-screenshot-enabled"></label>
             <div id="sub-screenshot" class="sub-controls">
+              <div class="field-row">
+                <label for="opt-screenshot-mode" data-i18n="screenshotModeLabel">Modo de captura</label>
+                <select id="opt-screenshot-mode">
+                  <option value="video-frame" data-i18n="screenshotModeVideoFrame">Cena do vídeo + balão</option>
+                  <option value="card-only" data-i18n="screenshotModeCardOnly">Somente comentário</option>
+                </select>
+              </div>
+              <div id="sub-screenshot-card" class="sub-controls">
+                <div class="field-row">
+                  <label for="opt-screenshot-card-theme" data-i18n="screenshotCardThemeLabel">Estilo do cartão</label>
+                  <select id="opt-screenshot-card-theme">
+                    <option value="dark" data-i18n="screenshotCardThemeDark">Escuro clean</option>
+                    <option value="light" data-i18n="screenshotCardThemeLight">Claro clean</option>
+                    <option value="transparent" data-i18n="screenshotCardThemeTransparent">Transparente (PNG)</option>
+                  </select>
+                </div>
+                <label class="toggle-row"><span data-i18n="screenshotCardContextLabel">Incluir título e canal no cartão</span><input type="checkbox" id="opt-screenshot-card-context"></label>
+              </div>
               <div class="field-row">
                 <label for="opt-screenshot-action" data-i18n="screenshotActionLabel">Ação ao capturar</label>
                 <select id="opt-screenshot-action">
@@ -524,6 +551,10 @@
               <label for="sc-capture-screenshot" data-i18n="shortcutCaptureScreenshot">Capturar print do comentário</label>
               <input type="text" id="sc-capture-screenshot" class="shortcut-input" data-sc="captureScreenshot" readonly>
             </div>
+            <div class="field-row">
+              <label for="sc-quick-bookmark" data-i18n="shortcutQuickBookmark">Abrir notas rápidas (Salvos)</label>
+              <input type="text" id="sc-quick-bookmark" class="shortcut-input" data-sc="quickBookmark" readonly>
+            </div>
           </div>
 
           <div class="card">
@@ -532,6 +563,17 @@
               <p id="cache-status-text" class="hint"></p>
               <button type="button" id="btn-clear-cache" class="btn-secondary" data-i18n="clearCacheBtn">Limpar cache</button>
             </div>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title" data-i18n="bookmarksBackupTitle">Favoritos e notas locais</h2>
+            <p id="bookmarks-stats-text" class="hint"></p>
+            <div class="backup-actions">
+              <button type="button" id="btn-export-bookmarks" class="btn-secondary" data-i18n="exportBookmarksBtn">Exportar salvos (.json)</button>
+              <button type="button" id="btn-import-bookmarks" class="btn-secondary" data-i18n="importBookmarksBtn">Importar salvos (.json)</button>
+              <input type="file" id="file-import-bookmarks" accept=".json,application/json" hidden>
+            </div>
+            <p id="bookmarks-import-status" class="hint" hidden></p>
           </div>
 
           <div class="card">

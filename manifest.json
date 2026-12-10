@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "ChronoChat for YouTube",
-  "version": "2.0.0",
+  "version": "2.1.0",
   "author": "Guilherme Scatolino",
   "homepage_url": "https://github.com/ScatolinoGui/chronochat-youtube",
   "description": "Synchronizes YouTube timestamped comments with video playback in real time, featuring an interactive hype heatmap and instant search.",

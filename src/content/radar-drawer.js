@@ -10,6 +10,12 @@
  */
 
 import {
+  QUICK_BOOKMARK_TAGS,
+  exportVideoNotesAsMarkdown,
+  findMatchingCommentBookmark,
+  normalizeTags
+} from '../shared/bookmarks-store.js';
+import {
   CUT_TOP_COUNT_OPTIONS,
   SUPPORTED_FPS,
   detectHighlightCuts,
@@ -20,11 +26,13 @@ import {
 } from '../shared/cut-exporter.js';
 import { t } from '../shared/i18n.js';
 import { createSvgIcon, setIconAndText } from '../shared/icons.js';
+import { buildAiPeakPromptContext } from '../shared/peak-summarizer.js';
 import {
   findActiveTimelineIndex,
   formatTimestamp,
   sanitizeHttpsUrl
 } from '../shared/timestamp-parser.js';
+import { fetchVideoTranscript, getTranscriptSnippet } from './transcript-fetcher.js';
 
 const RADAR_ROOT_ID = 'chronochat-radar-root';
 const RADAR_BTN_CLASS = 'chronochat-radar-btn';
@@ -388,15 +396,17 @@ function buildDrawerStyles() {
     .cc-item-foot {
       display: flex;
       align-items: center;
-      justify-content: flex-end;
+      justify-content: flex-start;
+      flex-wrap: nowrap;
       gap: 6px;
       margin-top: 2px;
+      min-width: 0;
     }
     .cc-item-action-btn {
       display: inline-flex;
       align-items: center;
       gap: 4px;
-      padding: 2px 8px;
+      padding: 3px 8px;
       border-radius: 999px;
       border: 1px solid rgba(255, 255, 255, 0.12);
       background: rgba(255, 255, 255, 0.04);
@@ -404,6 +414,9 @@ function buildDrawerStyles() {
       font-family: inherit;
       font-size: 10.5px;
       font-weight: 600;
+      line-height: 1.2;
+      white-space: nowrap;
+      flex-shrink: 0;
       cursor: pointer;
       transition: color 140ms ease, background 140ms ease, border-color 140ms ease;
     }
@@ -415,6 +428,72 @@ function buildDrawerStyles() {
       border-color: var(--cc-accent, #ff3b5c);
       color: #ffffff !important;
     }
+    .cc-item-action-btn.cc-bookmarked {
+      border-color: var(--cc-accent, #ff3b5c);
+      color: var(--cc-accent, #ff3b5c) !important;
+      background: color-mix(in srgb, var(--cc-accent) 14%, rgba(255, 255, 255, 0.04));
+    }
+    .cc-item-action-btn.cc-bookmarked:hover {
+      background: var(--cc-accent, #ff3b5c);
+      color: #ffffff !important;
+    }
+    .cc-shot-split {
+      margin-left: auto;
+      display: inline-flex;
+      align-items: center;
+      flex-shrink: 0;
+    }
+    .cc-shot-main-btn {
+      border-top-right-radius: 0;
+      border-bottom-right-radius: 0;
+    }
+    .cc-shot-caret-btn {
+      border-top-left-radius: 0;
+      border-bottom-left-radius: 0;
+      border-left: none;
+      padding: 3px 5px;
+    }
+    .cc-shot-popover {
+      position: absolute;
+      z-index: 40;
+      min-width: 158px;
+      background: #0d111a;
+      border: 1px solid #1e2636;
+      border-radius: 9px;
+      padding: 4px;
+      box-shadow: 0 12px 28px rgba(0, 0, 0, 0.78);
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+    }
+    .cc-shot-popover[hidden] {
+      display: none;
+    }
+    .cc-shot-option {
+      width: 100%;
+      border: none;
+      background: transparent;
+      color: #cbd5e1;
+      border-radius: 6px;
+      padding: 6px 8px;
+      font-family: inherit;
+      font-size: 11px;
+      font-weight: 600;
+      text-align: left;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      cursor: pointer;
+    }
+    .cc-shot-option:hover {
+      background: #131823;
+      color: #eef2f8;
+    }
+    .cc-shot-option.cc-active {
+      color: #eef2f8;
+      background: color-mix(in srgb, var(--cc-accent, #ff3b5c) 18%, #131823);
+    }
 
     .cc-item-text {
       margin: 0;
@@ -422,6 +501,10 @@ function buildDrawerStyles() {
       line-height: 1.4;
       color: #e2e8f0;
       word-break: break-word;
+    }
+    .cc-item-text.cc-muted {
+      color: #8f9bb3;
+      font-style: italic;
     }
 
     .cc-item-text.cc-blur {
@@ -470,25 +553,30 @@ function buildDrawerStyles() {
     .cc-tabs {
       flex-shrink: 0;
       display: grid;
-      grid-template-columns: repeat(2, 1fr);
+      grid-template-columns: repeat(3, minmax(0, 1fr));
       gap: 4px;
-      padding: 6px 14px 0;
+      padding: 6px 10px 0;
       border-bottom: 1px solid #1e2636;
       background: #0d111a;
+    }
+    .cc-tabs.cc-tabs--two {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
     }
     .cc-tabs[hidden] {
       display: none;
     }
     .cc-tab-btn {
+      min-width: 0;
+      white-space: nowrap;
       display: inline-flex;
       align-items: center;
       justify-content: center;
-      gap: 6px;
+      gap: 4px;
       background: transparent;
       border: none;
       border-bottom: 2px solid transparent;
       color: #8f9bb3;
-      padding: 7px 6px 9px;
+      padding: 6px 4px 8px;
       font-size: 12px;
       font-weight: 700;
       cursor: pointer;
@@ -500,6 +588,27 @@ function buildDrawerStyles() {
     .cc-tab-btn.cc-active {
       color: #eef2f8;
       border-bottom-color: var(--cc-accent, #ff3b5c);
+    }
+    .cc-tab-btn[hidden] {
+      display: none;
+    }
+    .cc-tab-badge {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 17px;
+      height: 17px;
+      padding: 0 5px;
+      border-radius: 999px;
+      background: rgba(255, 255, 255, 0.1);
+      color: #cbd5e1;
+      font-size: 10px;
+      font-weight: 700;
+      font-variant-numeric: tabular-nums;
+    }
+    .cc-tab-btn.cc-active .cc-tab-badge {
+      background: color-mix(in srgb, var(--cc-accent, #ff3b5c) 24%, transparent);
+      color: #eef2f8;
     }
 
     .cc-view-panel {
@@ -695,17 +804,35 @@ function buildDrawerStyles() {
       justify-content: space-between;
       gap: 8px;
     }
+    .cc-cut-foot-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      flex-shrink: 0;
+    }
     .cc-cut-summary-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 4px;
       border: 1px solid #1e2636;
       background: #0d111a;
       color: #eef2f8;
       border-radius: 6px;
-      padding: 2px 7px;
+      padding: 3px 7px;
       font-size: 10.5px;
       font-weight: 600;
       cursor: pointer;
       white-space: nowrap;
       flex-shrink: 0;
+    }
+    .cc-cut-ai-btn {
+      padding: 3px 6px;
+      color: var(--cc-accent, #ff3b5c);
+    }
+    .cc-cut-ai-btn:disabled {
+      opacity: 0.55;
+      cursor: wait;
     }
     .cc-cut-summary-btn:hover {
       border-color: var(--cc-accent, #ff3b5c);
@@ -743,6 +870,207 @@ function buildDrawerStyles() {
     .cc-export-btn.cc-primary {
       background: color-mix(in srgb, var(--cc-accent) 16%, transparent);
       border-color: color-mix(in srgb, var(--cc-accent) 45%, transparent);
+    }
+
+    /* Saved notes & bookmarks panel */
+    .cc-saved-composer {
+      flex-shrink: 0;
+      padding: 10px 12px;
+      border-bottom: 1px solid #1e2636;
+      background: #131823;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+    }
+    .cc-saved-composer-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .cc-saved-live-ts {
+      display: inline-flex;
+      align-items: center;
+      gap: 5px;
+      border: 1px solid color-mix(in srgb, var(--cc-accent, #ff3b5c) 45%, #1e2636);
+      background: color-mix(in srgb, var(--cc-accent, #ff3b5c) 14%, #0d111a);
+      color: #eef2f8;
+      border-radius: 6px;
+      padding: 3px 8px;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+      font-variant-numeric: tabular-nums;
+      font-size: 11px;
+      font-weight: 700;
+      cursor: pointer;
+    }
+    .cc-saved-live-ts:hover {
+      border-color: var(--cc-accent, #ff3b5c);
+    }
+    .cc-saved-textarea {
+      width: 100%;
+      min-height: 54px;
+      max-height: 120px;
+      resize: vertical;
+      background: #0d111a;
+      color: #eef2f8;
+      border: 1px solid #1e2636;
+      border-radius: 8px;
+      padding: 7px 9px;
+      font-family: inherit;
+      font-size: 12px;
+      line-height: 1.4;
+      outline: none;
+    }
+    .cc-saved-textarea:focus {
+      border-color: var(--cc-accent, #ff3b5c);
+    }
+    .cc-saved-tags-row {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      gap: 5px;
+    }
+    .cc-tag-chip {
+      border: 1px solid #1e2636;
+      background: #0d111a;
+      color: #8f9bb3;
+      border-radius: 999px;
+      padding: 2px 8px;
+      font-size: 10.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: border-color 140ms ease, color 140ms ease, background 140ms ease;
+    }
+    .cc-tag-chip:hover {
+      color: #eef2f8;
+      border-color: rgba(255, 255, 255, 0.25);
+    }
+    .cc-tag-chip.cc-active {
+      background: color-mix(in srgb, var(--cc-accent, #ff3b5c) 18%, #0d111a);
+      border-color: var(--cc-accent, #ff3b5c);
+      color: #eef2f8;
+    }
+    .cc-saved-custom-tag {
+      flex: 1 1 95px;
+      min-width: 85px;
+      background: #0d111a;
+      color: #eef2f8;
+      border: 1px solid #1e2636;
+      border-radius: 999px;
+      padding: 3px 9px;
+      font-size: 10.5px;
+      outline: none;
+    }
+    .cc-saved-custom-tag:focus {
+      border-color: var(--cc-accent, #ff3b5c);
+    }
+    .cc-saved-actions {
+      display: flex;
+      align-items: center;
+      justify-content: flex-end;
+      gap: 6px;
+    }
+    .cc-saved-toolbar {
+      flex-shrink: 0;
+      padding: 8px 12px;
+      border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+    .cc-saved-list {
+      flex: 1;
+      min-height: 0;
+      overflow-y: auto;
+      padding: 8px 10px 14px 12px;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+    }
+    .cc-saved-list::-webkit-scrollbar {
+      width: 6px;
+    }
+    .cc-saved-list::-webkit-scrollbar-track {
+      background: transparent;
+    }
+    .cc-saved-list::-webkit-scrollbar-thumb {
+      background: rgba(255, 255, 255, 0.18);
+      border-radius: 999px;
+    }
+    .cc-saved-list::-webkit-scrollbar-thumb:hover {
+      background: rgba(255, 255, 255, 0.34);
+    }
+    .cc-saved-card {
+      background: #131823;
+      border: 1px solid #1e2636;
+      border-radius: 9px;
+      padding: 8px 10px;
+      cursor: pointer;
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      transition: border-color 140ms ease, background 140ms ease;
+    }
+    .cc-saved-card:hover {
+      border-color: var(--cc-accent, #ff3b5c);
+      background: #171d2b;
+    }
+    .cc-saved-kind {
+      font-size: 10px;
+      font-weight: 700;
+      color: #8f9bb3;
+      background: rgba(255, 255, 255, 0.06);
+      border-radius: 4px;
+      padding: 1px 6px;
+      white-space: nowrap;
+      flex-shrink: 0;
+    }
+    .cc-saved-card-tags {
+      display: flex;
+      flex-wrap: wrap;
+      gap: 4px;
+    }
+    .cc-saved-tag-pill {
+      font-size: 10px;
+      font-weight: 600;
+      color: #cbd5e1;
+      background: #0d111a;
+      border: 1px solid #1e2636;
+      border-radius: 999px;
+      padding: 1px 7px;
+    }
+    .cc-saved-icon-actions {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      flex-shrink: 0;
+    }
+    .cc-saved-icon-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 24px;
+      height: 24px;
+      border-radius: 6px;
+      border: 1px solid #1e2636;
+      background: #0d111a;
+      color: #cbd5e1;
+      cursor: pointer;
+    }
+    .cc-saved-icon-btn:hover {
+      border-color: var(--cc-accent, #ff3b5c);
+      color: #ffffff;
+    }
+    .cc-saved-footer {
+      flex-shrink: 0;
+      padding: 10px 12px 12px;
+      border-top: 1px solid #1e2636;
+      background: #0d111a;
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
     }
   `;
 }
@@ -855,7 +1183,10 @@ export class RadarDrawer {
     onSaveSettings,
     onToast,
     onToggleLike,
-    onOpenComment
+    onOpenComment,
+    onToggleBookmark,
+    onSaveBookmark,
+    onDeleteBookmark
   }) {
     this.playerEl = playerEl;
     this.videoEl = videoEl;
@@ -868,11 +1199,20 @@ export class RadarDrawer {
     this.onToast = onToast;
     this.onToggleLike = onToggleLike;
     this.onOpenComment = onOpenComment;
+    this.onToggleBookmark = onToggleBookmark;
+    this.onSaveBookmark = onSaveBookmark;
+    this.onDeleteBookmark = onDeleteBookmark;
 
     this.destroyed = false;
     this.drawerOpen = false;
-    this.activeTab = 'comments'; // 'comments' | 'cuts'
+    this.activeTab = 'comments'; // 'comments' | 'cuts' | 'saved'
     this.entries = [];
+    this.bookmarks = [];
+    this.savedSearchQuery = '';
+    this.savedTagFilter = 'all';
+    this.selectedComposerTags = new Set();
+    this.editingBookmarkId = null;
+    this.noteTimestampSec = Math.max(0, Math.round(Number(videoEl?.currentTime) || 0));
     this.renderedItems = [];
     this.renderedRows = [];
     this.activeRenderedIndex = -1;
@@ -1011,7 +1351,7 @@ export class RadarDrawer {
     head.appendChild(titleWrap);
     head.appendChild(closeBtn);
 
-    // Tabs row (Comments | Cuts)
+    // Tabs row (Comments | Cuts | Saved)
     this.tabsWrapEl = document.createElement('div');
     this.tabsWrapEl.className = 'cc-tabs';
 
@@ -1025,8 +1365,18 @@ export class RadarDrawer {
     this.tabCutsBtn.className = 'cc-tab-btn';
     this.tabCutsBtn.addEventListener('click', () => this._switchTab('cuts'));
 
+    this.tabSavedBtn = document.createElement('button');
+    this.tabSavedBtn.type = 'button';
+    this.tabSavedBtn.className = 'cc-tab-btn';
+    this.tabSavedBtn.addEventListener('click', () => this._switchTab('saved'));
+    this.tabSavedLabelEl = document.createElement('span');
+    this.tabSavedBadgeEl = document.createElement('span');
+    this.tabSavedBadgeEl.className = 'cc-tab-badge';
+    this.tabSavedBadgeEl.textContent = '0';
+
     this.tabsWrapEl.appendChild(this.tabCommentsBtn);
     this.tabsWrapEl.appendChild(this.tabCutsBtn);
+    this.tabsWrapEl.appendChild(this.tabSavedBtn);
 
     // Panel 1: Comments list
     this.commentsPanelEl = document.createElement('div');
@@ -1297,10 +1647,170 @@ export class RadarDrawer {
       this.onSaveSettings?.({ editorIncludeIntroChapter: this.edIncludeIntroCheck.checked });
     });
 
+    // Panel 3: Saved bookmarks and personal notes
+    this.savedPanelEl = document.createElement('div');
+    this.savedPanelEl.className = 'cc-view-panel';
+    this.savedPanelEl.hidden = true;
+
+    const composer = document.createElement('div');
+    composer.className = 'cc-saved-composer';
+
+    const composerHead = document.createElement('div');
+    composerHead.className = 'cc-saved-composer-head';
+
+    this.savedLiveTsBtn = document.createElement('button');
+    this.savedLiveTsBtn.type = 'button';
+    this.savedLiveTsBtn.className = 'cc-saved-live-ts';
+    this.savedLiveTsBtn.addEventListener('click', () => {
+      this._captureNoteTimestampFromVideo();
+    });
+
+    composerHead.appendChild(this.savedLiveTsBtn);
+
+    this.savedTextareaEl = document.createElement('textarea');
+    this.savedTextareaEl.className = 'cc-saved-textarea';
+    this.savedTextareaEl.rows = 2;
+    this.savedTextareaEl.addEventListener('focus', () => {
+      if (!this.editingBookmarkId && !this.savedTextareaEl.value.trim()) {
+        this._captureNoteTimestampFromVideo();
+      }
+    });
+    this.savedTextareaEl.addEventListener('keydown', (ev) => {
+      ev.stopPropagation();
+      if (ev.key === 'Enter' && (!ev.shiftKey || ev.ctrlKey || ev.metaKey)) {
+        ev.preventDefault();
+        this._submitSavedNote();
+      } else if (ev.key === 'Escape') {
+        if (this.editingBookmarkId) {
+          this._cancelNoteEdit();
+        } else {
+          this.close();
+        }
+      }
+    });
+
+    this.savedQuickTagsEl = document.createElement('div');
+    this.savedQuickTagsEl.className = 'cc-saved-tags-row';
+    this.composerQuickTagBtns = {};
+    for (const tagKey of QUICK_BOOKMARK_TAGS) {
+      const chip = document.createElement('button');
+      chip.type = 'button';
+      chip.className = 'cc-tag-chip';
+      chip.dataset.tag = tagKey;
+      chip.addEventListener('click', () => {
+        if (this.selectedComposerTags.has(tagKey)) {
+          this.selectedComposerTags.delete(tagKey);
+        } else {
+          this.selectedComposerTags.add(tagKey);
+        }
+        chip.classList.toggle('cc-active', this.selectedComposerTags.has(tagKey));
+      });
+      this.composerQuickTagBtns[tagKey] = chip;
+      this.savedQuickTagsEl.appendChild(chip);
+    }
+
+    this.savedCustomTagEl = document.createElement('input');
+    this.savedCustomTagEl.type = 'text';
+    this.savedCustomTagEl.className = 'cc-saved-custom-tag';
+    this.savedCustomTagEl.maxLength = 60;
+    this.savedCustomTagEl.addEventListener('keydown', (ev) => {
+      ev.stopPropagation();
+      if (ev.key === 'Enter') {
+        ev.preventDefault();
+        this._submitSavedNote();
+      }
+    });
+    this.savedQuickTagsEl.appendChild(this.savedCustomTagEl);
+
+    const composerActions = document.createElement('div');
+    composerActions.className = 'cc-saved-actions';
+
+    this.savedCancelEditBtn = document.createElement('button');
+    this.savedCancelEditBtn.type = 'button';
+    this.savedCancelEditBtn.className = 'cc-export-btn';
+    this.savedCancelEditBtn.hidden = true;
+    this.savedCancelEditBtn.addEventListener('click', () => this._cancelNoteEdit());
+
+    this.savedSaveNoteBtn = document.createElement('button');
+    this.savedSaveNoteBtn.type = 'button';
+    this.savedSaveNoteBtn.className = 'cc-export-btn cc-primary';
+    this.savedSaveNoteBtn.addEventListener('click', () => this._submitSavedNote());
+
+    composerActions.appendChild(this.savedCancelEditBtn);
+    composerActions.appendChild(this.savedSaveNoteBtn);
+
+    composer.appendChild(composerHead);
+    composer.appendChild(this.savedTextareaEl);
+    composer.appendChild(this.savedQuickTagsEl);
+    composer.appendChild(composerActions);
+
+    const savedToolbar = document.createElement('div');
+    savedToolbar.className = 'cc-saved-toolbar';
+
+    this.savedSearchInputEl = document.createElement('input');
+    this.savedSearchInputEl.type = 'search';
+    this.savedSearchInputEl.className = 'cc-search';
+    this.savedSearchInputEl.addEventListener('input', () => {
+      this.savedSearchQuery = this.savedSearchInputEl.value.trim().toLowerCase();
+      this._renderSavedList();
+    });
+    this.savedSearchInputEl.addEventListener('keydown', (ev) => {
+      ev.stopPropagation();
+      if (ev.key === 'Escape') this.close();
+    });
+
+    this.savedTagFiltersEl = document.createElement('div');
+    this.savedTagFiltersEl.className = 'cc-filters';
+
+    savedToolbar.appendChild(this.savedSearchInputEl);
+    savedToolbar.appendChild(this.savedTagFiltersEl);
+
+    this.savedListEl = document.createElement('div');
+    this.savedListEl.className = 'cc-saved-list';
+
+    const savedFooter = document.createElement('div');
+    savedFooter.className = 'cc-saved-footer';
+
+    this.btnCopyNotesMd = document.createElement('button');
+    this.btnCopyNotesMd.type = 'button';
+    this.btnCopyNotesMd.className = 'cc-export-btn cc-primary';
+    this.btnCopyNotesMd.addEventListener('click', () => this._exportSavedMarkdown('copy'));
+
+    this.btnDownloadNotesMd = document.createElement('button');
+    this.btnDownloadNotesMd.type = 'button';
+    this.btnDownloadNotesMd.className = 'cc-export-btn';
+    this.btnDownloadNotesMd.addEventListener('click', () => this._exportSavedMarkdown('download'));
+
+    savedFooter.appendChild(this.btnCopyNotesMd);
+    savedFooter.appendChild(this.btnDownloadNotesMd);
+
+    this.savedPanelEl.appendChild(composer);
+    this.savedPanelEl.appendChild(savedToolbar);
+    this.savedPanelEl.appendChild(this.savedListEl);
+    this.savedPanelEl.appendChild(savedFooter);
+
+    this.shotPopoverEl = document.createElement('div');
+    this.shotPopoverEl.className = 'cc-shot-popover';
+    this.shotPopoverEl.hidden = true;
+    this.shotPopoverAnchor = null;
+
+    this.drawerEl.addEventListener('click', (ev) => {
+      if (
+        !this.shotPopoverEl.hidden &&
+        !this.shotPopoverEl.contains(ev.target) &&
+        !this.shotPopoverAnchor?.contains(ev.target)
+      ) {
+        this._closeShotPresetPopover();
+      }
+    });
+    this.listEl.addEventListener('scroll', () => this._closeShotPresetPopover(), { passive: true });
+
     this.drawerEl.appendChild(head);
     this.drawerEl.appendChild(this.tabsWrapEl);
     this.drawerEl.appendChild(this.commentsPanelEl);
     this.drawerEl.appendChild(this.cutsPanelEl);
+    this.drawerEl.appendChild(this.savedPanelEl);
+    this.drawerEl.appendChild(this.shotPopoverEl);
 
     this.shadow.appendChild(styleEl);
     this.shadow.appendChild(this.backdropEl);
@@ -1558,6 +2068,9 @@ export class RadarDrawer {
     if (this.drawerOpen) {
       if (this.activeTab === 'cuts') {
         this._renderCutsList();
+      } else if (this.activeTab === 'saved') {
+        this._renderSavedTagFilters();
+        this._renderSavedList();
       } else {
         const needsRebuild =
           this.renderedRows.length === 0 ||
@@ -1568,7 +2081,14 @@ export class RadarDrawer {
         } else {
           this._updateSpoilerStates(this.lastVideoTimeSec);
         }
-        if (this.settings.radarAutoSync && prev.radarAutoSync !== nextSettings.radarAutoSync) {
+        if (
+          prev.screenshotMode !== nextSettings.screenshotMode ||
+          prev.screenshotCardTheme !== nextSettings.screenshotCardTheme ||
+          prev.language !== nextSettings.language
+        ) {
+          this._syncShotButtonTooltips();
+        }
+        if (this.settings.radarAutoSync) {
           this.syncToCurrentTime({ forceScroll: true, behavior: 'auto' });
         } else if (!this.settings.radarAutoSync) {
           this._clearActiveHighlight();
@@ -1578,14 +2098,31 @@ export class RadarDrawer {
   }
 
   _switchTab(tab) {
-    const nextTab = tab === 'cuts' && this.settings.editorModeEnabled !== false ? 'cuts' : 'comments';
+    this._closeShotPresetPopover();
+    const editorEnabled = this.settings.editorModeEnabled !== false;
+    let nextTab = 'comments';
+    if (tab === 'cuts' && editorEnabled) {
+      nextTab = 'cuts';
+    } else if (tab === 'saved') {
+      nextTab = 'saved';
+    }
+
     this.activeTab = nextTab;
     this.tabCommentsBtn.classList.toggle('cc-active', nextTab === 'comments');
     this.tabCutsBtn.classList.toggle('cc-active', nextTab === 'cuts');
+    this.tabSavedBtn.classList.toggle('cc-active', nextTab === 'saved');
     this.commentsPanelEl.hidden = nextTab !== 'comments';
     this.cutsPanelEl.hidden = nextTab !== 'cuts';
+    this.savedPanelEl.hidden = nextTab !== 'saved';
+
     if (nextTab === 'cuts') {
       this._renderCutsList();
+    } else if (nextTab === 'saved') {
+      if (!this.editingBookmarkId) {
+        this._captureNoteTimestampFromVideo();
+      }
+      this._renderSavedTagFilters();
+      this._renderSavedList();
     } else {
       this._renderList();
       if (this.settings.radarAutoSync) {
@@ -1614,11 +2151,36 @@ export class RadarDrawer {
     setIconAndText(this.tabCommentsBtn, 'messageSquare', t('radarTabComments', {}, lang), { size: 13 });
     setIconAndText(this.tabCutsBtn, 'scissors', t('radarTabCuts', {}, lang), { size: 13 });
 
+    this.tabSavedBtn.textContent = '';
+    const bmTabIcon = createSvgIcon('bookmark', { size: 13 });
+    if (bmTabIcon) this.tabSavedBtn.appendChild(bmTabIcon);
+    this.tabSavedLabelEl.textContent = t('radarTabSaved', {}, lang);
+    this.tabSavedBtn.appendChild(this.tabSavedLabelEl);
+    this.tabSavedBtn.appendChild(this.tabSavedBadgeEl);
+
     const editorEnabled = this.settings.editorModeEnabled !== false;
-    this.tabsWrapEl.hidden = !editorEnabled;
+    this.tabsWrapEl.hidden = false;
+    this.tabsWrapEl.classList.toggle('cc-tabs--two', !editorEnabled);
+    this.tabCutsBtn.hidden = !editorEnabled;
     if (!editorEnabled && this.activeTab === 'cuts') {
       this._switchTab('comments');
     }
+
+    const quickTagMap = {
+      estudo: 'tagStudy',
+      teoria: 'tagTheory',
+      clipe: 'tagClip',
+      rever: 'tagReview'
+    };
+    for (const [tagKey, btn] of Object.entries(this.composerQuickTagBtns || {})) {
+      btn.textContent = `#${t(quickTagMap[tagKey] || tagKey, {}, lang)}`;
+    }
+    this.savedCustomTagEl.placeholder = t('savedCustomTagPlaceholder', {}, lang);
+    this.savedSearchInputEl.placeholder = t('savedSearchPlaceholder', {}, lang);
+    this.savedCancelEditBtn.textContent = t('cancelEditBtn', {}, lang);
+    setIconAndText(this.btnCopyNotesMd, 'copy', t('copyNotesBtn', {}, lang), { size: 13 });
+    setIconAndText(this.btnDownloadNotesMd, 'download', t('exportMarkdownBtn', {}, lang), { size: 13 });
+    this._refreshSavedComposerLabels();
 
     this.edTopLabel.textContent = t('editorTopLabel', {}, lang);
     this.edFpsLabel.textContent = t('editorFpsLabel', {}, lang);
@@ -1730,6 +2292,12 @@ export class RadarDrawer {
     this.drawerEl.classList.add('cc-open');
     if (this.activeTab === 'cuts') {
       this._renderCutsList();
+    } else if (this.activeTab === 'saved') {
+      if (!this.editingBookmarkId) {
+        this._captureNoteTimestampFromVideo();
+      }
+      this._renderSavedTagFilters();
+      this._renderSavedList();
     } else {
       this._renderList();
       if (this.settings.radarAutoSync) {
@@ -1746,8 +2314,47 @@ export class RadarDrawer {
     }
   }
 
+  openToTab(tab, { focusNoteInput = false, pauseVideo = false } = {}) {
+    if (this.destroyed || !this.settings.enabled) return;
+    if (pauseVideo && this.videoEl && !this.videoEl.paused) {
+      this.videoEl.pause();
+    }
+    this._switchTab(tab);
+    if (!this.drawerOpen) {
+      this.open();
+    }
+    if (tab === 'saved') {
+      this._cancelNoteEdit();
+      this._captureNoteTimestampFromVideo();
+      if (focusNoteInput) {
+        setTimeout(() => {
+          if (!this.destroyed && this.drawerOpen && this.activeTab === 'saved') {
+            this.savedTextareaEl?.focus();
+          }
+        }, 70);
+      }
+    }
+  }
+
+  setBookmarks(bookmarks) {
+    this.bookmarks = Array.isArray(bookmarks) ? bookmarks : [];
+    if (this.tabSavedBadgeEl) {
+      this.tabSavedBadgeEl.textContent = String(this.bookmarks.length);
+    }
+    const lang = this.settings.language || 'pt-BR';
+    for (const row of this.renderedRows) {
+      if (!row.bookmarkBtn) continue;
+      this._renderRadarBookmarkBtnState(row.bookmarkBtn, row.entry, lang);
+    }
+    if (this.drawerOpen && this.activeTab === 'saved') {
+      this._renderSavedTagFilters();
+      this._renderSavedList();
+    }
+  }
+
   close() {
     if (this.destroyed) return;
+    this._closeShotPresetPopover();
     this.drawerOpen = false;
     this.backdropEl.classList.remove('cc-open');
     this.drawerEl.classList.remove('cc-open');
@@ -1803,7 +2410,17 @@ export class RadarDrawer {
       this.autoSyncPausedByScroll = false;
     }
 
-    if (!this.drawerOpen || this.activeTab !== 'comments') {
+    if (!this.drawerOpen) return;
+
+    if (this.activeTab === 'saved') {
+      if (!this.editingBookmarkId && !this.savedTextareaEl?.value.trim()) {
+        this.noteTimestampSec = Math.max(0, Math.round(currentTimeSec));
+        this._refreshSavedComposerLabels();
+      }
+      return;
+    }
+
+    if (this.activeTab !== 'comments') {
       return;
     }
 
@@ -1996,11 +2613,15 @@ export class RadarDrawer {
       const foot = document.createElement('div');
       foot.className = 'cc-item-foot';
 
+      const bmBtn = this._createRadarBookmarkBtn(entry, lang);
+      foot.appendChild(bmBtn);
+
       const replyBtn = document.createElement('button');
       replyBtn.type = 'button';
       replyBtn.className = 'cc-item-action-btn';
       replyBtn.title = t('openCommentBtn', {}, lang);
-      setIconAndText(replyBtn, 'reply', t('openCommentBtn', {}, lang), { size: 11 });
+      replyBtn.setAttribute('aria-label', t('openCommentBtn', {}, lang));
+      setIconAndText(replyBtn, 'reply', t('replyBtnShort', {}, lang), { size: 11 });
       replyBtn.addEventListener('click', (ev) => {
         ev.stopPropagation();
         this.onOpenComment?.(entry, { reply: true });
@@ -2008,16 +2629,35 @@ export class RadarDrawer {
       foot.appendChild(replyBtn);
 
       if (this.settings.screenshotEnabled !== false) {
+        const split = document.createElement('div');
+        split.className = 'cc-shot-split';
+
         const shotBtn = document.createElement('button');
         shotBtn.type = 'button';
-        shotBtn.className = 'cc-item-action-btn';
-        shotBtn.title = t('screenshotBtnTooltip', {}, lang);
+        shotBtn.className = 'cc-item-action-btn cc-shot-main-btn';
+        shotBtn.title = this._getShotButtonTooltip(lang);
         setIconAndText(shotBtn, 'camera', t('capturePrintBtn', {}, lang), { size: 11 });
         shotBtn.addEventListener('click', (ev) => {
           ev.stopPropagation();
+          this._closeShotPresetPopover();
           this.onCaptureScreenshot?.(entry);
         });
-        foot.appendChild(shotBtn);
+
+        const shotCaretBtn = document.createElement('button');
+        shotCaretBtn.type = 'button';
+        shotCaretBtn.className = 'cc-item-action-btn cc-shot-caret-btn';
+        shotCaretBtn.title = t('screenshotPresetMenuTooltip', {}, lang);
+        shotCaretBtn.setAttribute('aria-label', t('screenshotPresetMenuTooltip', {}, lang));
+        const caretSvg = createSvgIcon('chevronDown', { size: 11 });
+        if (caretSvg) shotCaretBtn.appendChild(caretSvg);
+        shotCaretBtn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          this._toggleShotPresetPopover(shotCaretBtn);
+        });
+
+        split.appendChild(shotBtn);
+        split.appendChild(shotCaretBtn);
+        foot.appendChild(split);
       }
 
       card.appendChild(top);
@@ -2029,6 +2669,7 @@ export class RadarDrawer {
         card,
         body,
         timeWrap: time,
+        bookmarkBtn: bmBtn,
         nowBadge: null,
         isBlurred,
         manuallyRevealed: false
@@ -2105,6 +2746,441 @@ export class RadarDrawer {
       if (btn.dataset.commentId !== commentId) continue;
       this._renderRadarLikeBtnState(btn, state, lang);
     }
+  }
+
+  _createRadarBookmarkBtn(entry, lang) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'cc-item-action-btn cc-bookmark-btn';
+    this._renderRadarBookmarkBtnState(btn, entry, lang);
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      this.onToggleBookmark?.(entry);
+    });
+    return btn;
+  }
+
+  _renderRadarBookmarkBtnState(btn, entry, lang) {
+    const saved = Boolean(findMatchingCommentBookmark(this.bookmarks, entry));
+    btn.classList.toggle('cc-bookmarked', saved);
+    const label = saved ? t('bookmarkedBtnTooltip', {}, lang) : t('bookmarkBtnTooltip', {}, lang);
+    btn.title = label;
+    btn.setAttribute('aria-label', label);
+    btn.setAttribute('aria-pressed', saved ? 'true' : 'false');
+    btn.textContent = '';
+    const svg = createSvgIcon('bookmark', { size: 11, fill: saved ? 'currentColor' : 'none' });
+    if (svg) btn.appendChild(svg);
+    const txt = document.createElement('span');
+    txt.textContent = saved ? t('bookmarkedLabelShort', {}, lang) : t('bookmarkLabelShort', {}, lang);
+    btn.appendChild(txt);
+  }
+
+  _captureNoteTimestampFromVideo() {
+    const sec = Number.isFinite(this.videoEl?.currentTime) ? this.videoEl.currentTime : this.lastVideoTimeSec;
+    this.noteTimestampSec = Math.max(0, Math.round(sec || 0));
+    this._refreshSavedComposerLabels();
+  }
+
+  _refreshSavedComposerLabels() {
+    if (!this.savedLiveTsBtn || !this.savedTextareaEl || !this.savedSaveNoteBtn) return;
+    const lang = this.settings.language || 'pt-BR';
+    const tsText = formatTimestamp(this.noteTimestampSec || 0);
+    setIconAndText(this.savedLiveTsBtn, 'clock', tsText, { size: 12 });
+    this.savedTextareaEl.placeholder = t('savedNotePlaceholder', { time: tsText }, lang);
+    this.savedSaveNoteBtn.textContent = this.editingBookmarkId
+      ? t('updateNoteBtn', {}, lang)
+      : t('saveNoteBtn', {}, lang);
+    if (this.savedCancelEditBtn) {
+      this.savedCancelEditBtn.hidden = !this.editingBookmarkId;
+    }
+  }
+
+  _startEditingBookmark(item) {
+    this.editingBookmarkId = item.id;
+    this.noteTimestampSec = Math.max(0, Math.round(Number(item.timestampSec) || 0));
+    this.savedTextareaEl.value = item.text || '';
+    this.selectedComposerTags.clear();
+
+    const customTags = [];
+    for (const tag of normalizeTags(item.tags)) {
+      if (QUICK_BOOKMARK_TAGS.includes(tag)) {
+        this.selectedComposerTags.add(tag);
+      } else {
+        customTags.push(tag);
+      }
+    }
+    for (const [key, chip] of Object.entries(this.composerQuickTagBtns || {})) {
+      chip.classList.toggle('cc-active', this.selectedComposerTags.has(key));
+    }
+    this.savedCustomTagEl.value = customTags.join(', ');
+    this._refreshSavedComposerLabels();
+    this.savedTextareaEl.focus();
+  }
+
+  _cancelNoteEdit() {
+    this.editingBookmarkId = null;
+    this.savedTextareaEl.value = '';
+    this.savedCustomTagEl.value = '';
+    this.selectedComposerTags.clear();
+    for (const chip of Object.values(this.composerQuickTagBtns || {})) {
+      chip.classList.remove('cc-active');
+    }
+    this._captureNoteTimestampFromVideo();
+  }
+
+  _getActiveShotPresetKey() {
+    if (this.settings.screenshotMode === 'card-only') {
+      return this.settings.screenshotCardTheme || 'dark';
+    }
+    return 'video-frame';
+  }
+
+  _getShotButtonTooltip(lang) {
+    const active = this._getActiveShotPresetKey();
+    const labelKey = {
+      'video-frame': 'screenshotQuickVideoFull',
+      dark: 'screenshotQuickDark',
+      light: 'screenshotQuickLight',
+      transparent: 'screenshotQuickTransparent'
+    }[active] || 'screenshotQuickVideoFull';
+    return t('screenshotModeTooltip', { mode: t(labelKey, {}, lang) }, lang);
+  }
+
+  _syncShotButtonTooltips() {
+    if (!this.shadow) return;
+    const tip = this._getShotButtonTooltip(this.settings.language || 'pt-BR');
+    for (const btn of this.shadow.querySelectorAll('.cc-shot-main-btn')) {
+      btn.title = tip;
+    }
+  }
+
+  _closeShotPresetPopover() {
+    if (!this.shotPopoverEl) return;
+    this.shotPopoverEl.hidden = true;
+    this.shotPopoverAnchor = null;
+  }
+
+  _toggleShotPresetPopover(anchorEl) {
+    if (!this.shotPopoverEl || !this.drawerEl) return;
+    if (!this.shotPopoverEl.hidden && this.shotPopoverAnchor === anchorEl) {
+      this._closeShotPresetPopover();
+      return;
+    }
+
+    const lang = this.settings.language || 'pt-BR';
+    const activeKey = this._getActiveShotPresetKey();
+    const options = [
+      { key: 'video-frame', label: t('screenshotQuickVideoFull', {}, lang), override: { screenshotMode: 'video-frame' } },
+      { key: 'dark', label: t('screenshotQuickDark', {}, lang), override: { screenshotMode: 'card-only', screenshotCardTheme: 'dark' } },
+      { key: 'light', label: t('screenshotQuickLight', {}, lang), override: { screenshotMode: 'card-only', screenshotCardTheme: 'light' } },
+      { key: 'transparent', label: t('screenshotQuickTransparent', {}, lang), override: { screenshotMode: 'card-only', screenshotCardTheme: 'transparent' } }
+    ];
+
+    while (this.shotPopoverEl.firstChild) {
+      this.shotPopoverEl.removeChild(this.shotPopoverEl.firstChild);
+    }
+
+    for (const opt of options) {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'cc-shot-option';
+      if (opt.key === activeKey) btn.classList.add('cc-active');
+
+      const span = document.createElement('span');
+      span.textContent = opt.label;
+      btn.appendChild(span);
+
+      if (opt.key === activeKey) {
+        const chk = createSvgIcon('check', { size: 12 });
+        if (chk) btn.appendChild(chk);
+      }
+
+      btn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        this.settings = { ...this.settings, ...opt.override };
+        this._syncShotButtonTooltips();
+        this.onSaveSettings?.(opt.override);
+        this._closeShotPresetPopover();
+      });
+
+      this.shotPopoverEl.appendChild(btn);
+    }
+
+    this.shotPopoverEl.hidden = false;
+    this.shotPopoverAnchor = anchorEl;
+
+    const drawerRect = this.drawerEl.getBoundingClientRect();
+    const anchorRect = anchorEl.getBoundingClientRect();
+    const popW = this.shotPopoverEl.offsetWidth || 164;
+    const popH = this.shotPopoverEl.offsetHeight || 124;
+
+    const left = Math.max(10, Math.min(anchorRect.right - drawerRect.left - popW, drawerRect.width - popW - 10));
+    const spaceBelow = drawerRect.bottom - anchorRect.bottom;
+    const top =
+      spaceBelow >= popH + 10
+        ? anchorRect.bottom - drawerRect.top + 4
+        : Math.max(10, anchorRect.top - drawerRect.top - popH - 4);
+
+    this.shotPopoverEl.style.left = `${left.toFixed(0)}px`;
+    this.shotPopoverEl.style.top = `${top.toFixed(0)}px`;
+  }
+
+  async _submitSavedNote() {
+    const text = this.savedTextareaEl?.value.trim() || '';
+
+    const customTags = normalizeTags(this.savedCustomTagEl?.value || '');
+    const mergedTags = normalizeTags([...this.selectedComposerTags, ...customTags]);
+    const editingItem = this.editingBookmarkId
+      ? this.bookmarks.find((b) => b.id === this.editingBookmarkId) || null
+      : null;
+
+    const payload = {
+      ...(editingItem || {}),
+      id: editingItem?.id,
+      videoId: this.videoId,
+      kind: editingItem?.kind || 'note',
+      timestampSec: this.noteTimestampSec,
+      text,
+      tags: mergedTags
+    };
+
+    const ok = await this.onSaveBookmark?.(payload);
+    if (ok !== false) {
+      this._cancelNoteEdit();
+    }
+  }
+
+  _renderSavedTagFilters() {
+    if (!this.savedTagFiltersEl) return;
+    while (this.savedTagFiltersEl.firstChild) {
+      this.savedTagFiltersEl.removeChild(this.savedTagFiltersEl.firstChild);
+    }
+
+    const lang = this.settings.language || 'pt-BR';
+    const tagSet = new Set();
+    for (const item of this.bookmarks) {
+      for (const tag of normalizeTags(item.tags)) {
+        tagSet.add(tag);
+      }
+    }
+
+    if (this.savedTagFilter !== 'all' && !tagSet.has(this.savedTagFilter)) {
+      this.savedTagFilter = 'all';
+    }
+
+    const makeChip = (value, label) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'cc-filter-btn';
+      if (this.savedTagFilter === value) {
+        btn.classList.add('cc-active');
+      }
+      btn.textContent = label;
+      btn.addEventListener('click', () => {
+        this.savedTagFilter = value;
+        this._renderSavedTagFilters();
+        this._renderSavedList();
+      });
+      return btn;
+    };
+
+    this.savedTagFiltersEl.appendChild(makeChip('all', t('savedFilterAllTags', {}, lang)));
+    for (const tag of tagSet) {
+      this.savedTagFiltersEl.appendChild(makeChip(tag, `#${tag}`));
+    }
+  }
+
+  _getFilteredSavedItems() {
+    let items = [...this.bookmarks].sort(
+      (a, b) => (a.timestampSec || 0) - (b.timestampSec || 0) || (a.createdAt || 0) - (b.createdAt || 0)
+    );
+    if (this.savedTagFilter && this.savedTagFilter !== 'all') {
+      items = items.filter((item) => normalizeTags(item.tags).includes(this.savedTagFilter));
+    }
+    if (this.savedSearchQuery) {
+      const q = this.savedSearchQuery;
+      items = items.filter(
+        (item) =>
+          (item.text || '').toLowerCase().includes(q) ||
+          (item.author || '').toLowerCase().includes(q) ||
+          (item.timestampFormatted || '').toLowerCase().includes(q) ||
+          normalizeTags(item.tags).some((tg) => tg.includes(q))
+      );
+    }
+    return items;
+  }
+
+  _renderSavedList() {
+    if (!this.savedListEl) return;
+    while (this.savedListEl.firstChild) {
+      this.savedListEl.removeChild(this.savedListEl.firstChild);
+    }
+
+    const lang = this.settings.language || 'pt-BR';
+    const items = this._getFilteredSavedItems();
+    if (items.length === 0) {
+      const empty = document.createElement('div');
+      empty.className = 'cc-empty';
+      empty.textContent = t('savedEmpty', {}, lang);
+      this.savedListEl.appendChild(empty);
+      return;
+    }
+
+    const frag = document.createDocumentFragment();
+    for (const item of items) {
+      const card = document.createElement('div');
+      card.className = 'cc-saved-card';
+      card.setAttribute('role', 'button');
+      card.tabIndex = 0;
+
+      const top = document.createElement('div');
+      top.className = 'cc-item-top';
+
+      const tsStr = item.timestampFormatted || formatTimestamp(item.timestampSec || 0);
+      const time = document.createElement('span');
+      time.className = 'cc-item-time';
+      time.textContent = tsStr;
+
+      const kindPill = document.createElement('span');
+      kindPill.className = 'cc-saved-kind';
+      kindPill.textContent = item.kind === 'comment' ? t('savedKindComment', {}, lang) : t('savedKindNote', {}, lang);
+
+      const author = document.createElement('span');
+      author.className = 'cc-item-author';
+      author.textContent = item.author || (item.kind === 'note' ? t('savedKindNote', {}, lang) : 'Anonymous');
+
+      const iconActions = document.createElement('div');
+      iconActions.className = 'cc-saved-icon-actions';
+
+      const editBtn = document.createElement('button');
+      editBtn.type = 'button';
+      editBtn.className = 'cc-saved-icon-btn';
+      editBtn.title = t('editBtn', {}, lang);
+      editBtn.setAttribute('aria-label', t('editBtn', {}, lang));
+      const editSvg = createSvgIcon('edit', { size: 12 });
+      if (editSvg) editBtn.appendChild(editSvg);
+      editBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        this._startEditingBookmark(item);
+      });
+      iconActions.appendChild(editBtn);
+
+      if (this.settings.screenshotEnabled !== false && typeof this.onCaptureScreenshot === 'function') {
+        const shotBtn = document.createElement('button');
+        shotBtn.type = 'button';
+        shotBtn.className = 'cc-saved-icon-btn';
+        shotBtn.title = t('screenshotBtnTooltip', {}, lang);
+        shotBtn.setAttribute('aria-label', t('screenshotBtnTooltip', {}, lang));
+        const camSvg = createSvgIcon('camera', { size: 12 });
+        if (camSvg) shotBtn.appendChild(camSvg);
+        shotBtn.addEventListener('click', (ev) => {
+          ev.stopPropagation();
+          this.onCaptureScreenshot({
+            id: item.id,
+            commentId: item.commentId || item.id,
+            timestampSec: item.timestampSec,
+            timestampFormatted: item.timestampFormatted,
+            author: item.author,
+            text: item.text,
+            fullText: item.text,
+            likes: 0,
+            isPinned: false,
+            isCreatorHearted: false
+          });
+        });
+        iconActions.appendChild(shotBtn);
+      }
+
+      const delBtn = document.createElement('button');
+      delBtn.type = 'button';
+      delBtn.className = 'cc-saved-icon-btn';
+      delBtn.title = t('deleteBtn', {}, lang);
+      delBtn.setAttribute('aria-label', t('deleteBtn', {}, lang));
+      const trashSvg = createSvgIcon('trash', { size: 12 });
+      if (trashSvg) delBtn.appendChild(trashSvg);
+      delBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        if (this.editingBookmarkId === item.id) {
+          this._cancelNoteEdit();
+        }
+        this.onDeleteBookmark?.(item.id);
+      });
+      iconActions.appendChild(delBtn);
+
+      top.appendChild(time);
+      top.appendChild(kindPill);
+      top.appendChild(author);
+      top.appendChild(iconActions);
+
+      const cleanItemText = (item.text || '').trim();
+      const body = document.createElement('p');
+      body.className = 'cc-item-text';
+      if (cleanItemText) {
+        body.textContent = cleanItemText;
+      } else {
+        body.classList.add('cc-muted');
+        body.textContent = t('savedEmptyNoteLabel', { time: tsStr }, lang);
+      }
+
+      card.appendChild(top);
+      card.appendChild(body);
+
+      const tags = normalizeTags(item.tags);
+      if (tags.length > 0) {
+        const tagsRow = document.createElement('div');
+        tagsRow.className = 'cc-saved-card-tags';
+        for (const tag of tags) {
+          const pill = document.createElement('span');
+          pill.className = 'cc-saved-tag-pill';
+          pill.textContent = `#${tag}`;
+          tagsRow.appendChild(pill);
+        }
+        card.appendChild(tagsRow);
+      }
+
+      const seekToSaved = () => {
+        if (this.videoEl && Number.isFinite(item.timestampSec)) {
+          this.videoEl.currentTime = Math.max(0, item.timestampSec - 1);
+        }
+      };
+      card.addEventListener('click', seekToSaved);
+      card.addEventListener('keydown', (ev) => {
+        if (ev.key === 'Enter' || ev.key === ' ') {
+          ev.preventDefault();
+          seekToSaved();
+        }
+      });
+
+      frag.appendChild(card);
+    }
+
+    this.savedListEl.appendChild(frag);
+  }
+
+  async _exportSavedMarkdown(mode) {
+    const lang = this.settings.language || 'pt-BR';
+    const items = this._getFilteredSavedItems();
+    const safeVid = String(this.videoId || 'video').replace(/[^a-zA-Z0-9_-]/g, '').slice(0, 32) || 'video';
+    const titleNode =
+      document.querySelector('h1.ytd-watch-metadata yt-formatted-string') ||
+      document.querySelector('#title h1 yt-formatted-string');
+    const videoTitle =
+      titleNode?.textContent?.trim() ||
+      document.title.replace(/\s*-\s*YouTube$/i, '').trim() ||
+      `ChronoChat ${safeVid}`;
+
+    const md = exportVideoNotesAsMarkdown(videoTitle, this.videoId, items, { language: lang });
+    if (mode === 'copy') {
+      try {
+        await navigator.clipboard.writeText(md);
+        this.onToast?.(t('toastNotesCopied', {}, lang));
+        return;
+      } catch {
+        // Fall back to file download if clipboard is blocked.
+      }
+    }
+    this._downloadTextFile(md, `chronochat-${safeVid}-notas.md`, 'text/markdown;charset=utf-8');
+    this.onToast?.(t('toastNotesExported', {}, lang));
   }
 
   _rebuildCuts() {
@@ -2227,33 +3303,103 @@ export class RadarDrawer {
 
       const topComment = cut.topComments?.[0];
       const showSummaryBtn = this.settings.peakSummaryEnabled !== false;
-      if (topComment?.cleanText || showSummaryBtn) {
-        const foot = document.createElement('div');
-        foot.className = 'cc-cut-foot';
+      const foot = document.createElement('div');
+      foot.className = 'cc-cut-foot';
 
-        const sub = document.createElement('div');
-        sub.className = 'cc-cut-sub';
-        sub.textContent = topComment?.cleanText ? `${topComment.author}: ${topComment.cleanText}` : '';
-        foot.appendChild(sub);
+      const sub = document.createElement('div');
+      sub.className = 'cc-cut-sub';
+      sub.textContent = topComment?.cleanText ? `${topComment.author}: ${topComment.cleanText}` : '';
+      foot.appendChild(sub);
 
-        if (showSummaryBtn) {
-          const sumBtn = document.createElement('button');
-          sumBtn.type = 'button';
-          sumBtn.className = 'cc-cut-summary-btn';
-          sumBtn.textContent = t('viewSummaryBtn', {}, lang);
-          sumBtn.addEventListener('click', () => {
-            this.onOpenPeakSummary?.(cut);
-          });
-          foot.appendChild(sumBtn);
-        }
+      const footActions = document.createElement('div');
+      footActions.className = 'cc-cut-foot-actions';
 
-        card.appendChild(foot);
+      const aiCopyBtn = document.createElement('button');
+      aiCopyBtn.type = 'button';
+      aiCopyBtn.className = 'cc-cut-summary-btn cc-cut-ai-btn';
+      aiCopyBtn.title = t('peakSummaryCopyAiBtn', {}, lang);
+      aiCopyBtn.setAttribute('aria-label', t('peakSummaryCopyAiBtn', {}, lang));
+      const sparkleSvg = createSvgIcon('sparkles', { size: 12 });
+      if (sparkleSvg) aiCopyBtn.appendChild(sparkleSvg);
+      aiCopyBtn.addEventListener('click', (ev) => {
+        ev.stopPropagation();
+        this._handleCopyCutAiContext(cut, aiCopyBtn);
+      });
+      footActions.appendChild(aiCopyBtn);
+
+      if (showSummaryBtn) {
+        const sumBtn = document.createElement('button');
+        sumBtn.type = 'button';
+        sumBtn.className = 'cc-cut-summary-btn';
+        sumBtn.textContent = t('viewSummaryBtn', {}, lang);
+        sumBtn.addEventListener('click', () => {
+          this.onOpenPeakSummary?.(cut);
+        });
+        footActions.appendChild(sumBtn);
       }
+
+      foot.appendChild(footActions);
+      card.appendChild(foot);
 
       frag.appendChild(card);
     }
 
     this.cutsListEl.appendChild(frag);
+  }
+
+  async _handleCopyCutAiContext(cut, btnEl) {
+    const lang = this.settings.language || 'pt-BR';
+    if (btnEl) btnEl.disabled = true;
+
+    try {
+      let transcriptText = '';
+      if (this.settings.transcriptInPeakSummary !== false && this.videoId) {
+        try {
+          const res = await fetchVideoTranscript(this.videoId, { preferredLanguage: lang });
+          if (res?.available && Array.isArray(res.segments) && res.segments.length > 0) {
+            transcriptText = getTranscriptSnippet(res.segments, cut.timestampSec, 15, 15).text;
+          }
+        } catch {
+          // Proceed cleanly with comments only if transcript is unavailable.
+        }
+      }
+
+      const nearbyComments = this.entries.filter(
+        (e) => Math.abs((Number(e.timestampSec) || 0) - cut.timestampSec) <= 25
+      );
+      const comments = nearbyComments.length > 0 ? nearbyComments : (cut.topComments || []);
+
+      const titleNode =
+        document.querySelector('h1.ytd-watch-metadata yt-formatted-string') ||
+        document.querySelector('#title h1 yt-formatted-string');
+      const videoTitle =
+        titleNode?.textContent?.trim() ||
+        String(document.title || '').replace(/\s*-\s*YouTube$/i, '').trim();
+      const channelNode = document.querySelector(
+        'ytd-watch-metadata ytd-channel-name #text a, #owner #channel-name a, #upload-info #channel-name a'
+      );
+      const channelName = channelNode?.textContent?.trim() || '';
+
+      const promptText = buildAiPeakPromptContext({
+        videoTitle,
+        channelName,
+        peakTimestampSec: cut.timestampSec,
+        transcriptText,
+        comments,
+        language: lang,
+        maxComments: 15,
+        stripLeadingTimestamp: this.settings.stripLeadingTimestamp !== false
+      });
+
+      await navigator.clipboard.writeText(promptText);
+      this.onToast?.(t('toastAiContextCopied', {}, lang));
+    } catch {
+      // Ignore clipboard rejection in restricted contexts.
+    } finally {
+      if (btnEl && btnEl.isConnected) {
+        btnEl.disabled = false;
+      }
+    }
   }
 
   _downloadTextFile(content, filename, mimeType) {

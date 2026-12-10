@@ -9,6 +9,7 @@
  * - Strict XSS safety: zero innerHTML, all user strings via textContent.
  */
 
+import { findMatchingCommentBookmark } from '../shared/bookmarks-store.js';
 import { logger } from '../shared/defaults.js';
 import { t } from '../shared/i18n.js';
 import { createSvgIcon, setIconAndText } from '../shared/icons.js';
@@ -436,6 +437,15 @@ function buildStylesheet() {
       background: var(--cc-accent, #ff3b5c);
       color: #ffffff;
     }
+    .cc-card-action-btn.cc-bookmarked {
+      border-color: var(--cc-accent, #ff3b5c);
+      color: var(--cc-accent, #ff3b5c);
+      background: color-mix(in srgb, var(--cc-accent, #ff3b5c) 16%, rgba(13, 17, 26, 0.86));
+    }
+    .cc-card-action-btn.cc-bookmarked:hover {
+      background: var(--cc-accent, #ff3b5c);
+      color: #ffffff;
+    }
     .cc-dm-actions {
       display: inline-flex;
       align-items: center;
@@ -447,7 +457,7 @@ function buildStylesheet() {
     }
     .cc-danmaku-item:hover .cc-dm-actions,
     .cc-danmaku-item:focus-within .cc-dm-actions {
-      max-width: 90px;
+      max-width: 120px;
       opacity: 1;
     }
 
@@ -551,7 +561,23 @@ function buildStylesheet() {
     .cc-popover-actions {
       display: flex;
       justify-content: flex-end;
+      flex-wrap: wrap;
       gap: 8px;
+    }
+    .cc-shot-preset-select {
+      background: rgba(13, 17, 26, 0.9);
+      color: var(--cc-text, #f8fafc);
+      border: 1px solid rgba(255, 255, 255, 0.2);
+      border-radius: 8px;
+      padding: 5px 8px;
+      font-family: inherit;
+      font-size: 11.5px;
+      font-weight: 600;
+      cursor: pointer;
+      outline: none;
+    }
+    .cc-shot-preset-select:focus {
+      border-color: var(--cc-accent, #ff3b5c);
     }
     .cc-btn {
       display: inline-flex;
@@ -566,6 +592,11 @@ function buildStylesheet() {
       font-size: 12px;
       font-weight: 600;
       cursor: pointer;
+    }
+    .cc-btn.cc-bookmarked {
+      border-color: var(--cc-accent, #ff3b5c);
+      color: var(--cc-accent, #ff3b5c);
+      background: color-mix(in srgb, var(--cc-accent, #ff3b5c) 16%, rgba(255, 255, 255, 0.06));
     }
     .cc-btn-accent {
       background: var(--cc-accent, #ff3b5c);
@@ -608,6 +639,7 @@ export class OverlayUI {
     onSaveSettings,
     onCaptureScreenshot,
     onToggleLike,
+    onToggleBookmark,
     onOpenComment,
     onDemoAction
   }) {
@@ -617,10 +649,12 @@ export class OverlayUI {
     this.onSaveSettings = onSaveSettings;
     this.onCaptureScreenshot = onCaptureScreenshot;
     this.onToggleLike = onToggleLike;
+    this.onToggleBookmark = onToggleBookmark;
     this.onOpenComment = onOpenComment;
     this.onDemoAction = onDemoAction;
 
     this.destroyed = false;
+    this.bookmarks = [];
     this.isVideoPaused = Boolean(videoEl?.paused);
     this.isAdActive = false;
     this.areControlsVisible = !playerEl?.classList.contains('ytp-autohide');
@@ -1089,6 +1123,10 @@ export class OverlayUI {
     const actionGroup = document.createElement('div');
     actionGroup.className = 'cc-card-action-group';
 
+    if (typeof this.onToggleBookmark === 'function') {
+      actionGroup.appendChild(this._createBookmarkButton(entry, s.language, { size: 12 }));
+    }
+
     const openBtn = document.createElement('button');
     openBtn.type = 'button';
     openBtn.className = 'cc-card-action-btn';
@@ -1171,6 +1209,64 @@ export class OverlayUI {
     for (const btn of this.shadow.querySelectorAll('.cc-like-btn')) {
       if (btn.dataset.commentId !== commentId) continue;
       this._renderLikeButtonState(btn, state, lang);
+    }
+  }
+
+  setBookmarks(bookmarks) {
+    this.bookmarks = Array.isArray(bookmarks) ? bookmarks : [];
+    if (this.destroyed || !this.shadow) return;
+    const lang = this.settings.language || 'pt-BR';
+    for (const btn of this.shadow.querySelectorAll('.cc-bookmark-btn')) {
+      const entry = btn.__ccEntry;
+      if (!entry) continue;
+      this._renderBookmarkButtonState(btn, entry, lang, {
+        size: Number(btn.dataset.iconSize) || 12,
+        showText: btn.dataset.showText === '1'
+      });
+    }
+  }
+
+  _isEntryBookmarked(entry) {
+    return Boolean(findMatchingCommentBookmark(this.bookmarks, entry));
+  }
+
+  _createBookmarkButton(entry, lang, options = {}) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = options.buttonClass || 'cc-card-action-btn cc-bookmark-btn';
+    if (!btn.classList.contains('cc-bookmark-btn')) {
+      btn.classList.add('cc-bookmark-btn');
+    }
+    btn.__ccEntry = entry;
+    btn.dataset.iconSize = String(options.size || 12);
+    btn.dataset.showText = options.showText ? '1' : '0';
+    this._renderBookmarkButtonState(btn, entry, lang, options);
+    btn.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+    btn.addEventListener('click', (ev) => {
+      ev.stopPropagation();
+      ev.preventDefault();
+      this.onToggleBookmark?.(entry);
+    });
+    return btn;
+  }
+
+  _renderBookmarkButtonState(btn, entry, lang, options = {}) {
+    const saved = this._isEntryBookmarked(entry);
+    btn.classList.toggle('cc-bookmarked', saved);
+    const tooltip = saved ? t('bookmarkedBtnTooltip', {}, lang) : t('bookmarkBtnTooltip', {}, lang);
+    btn.title = tooltip;
+    btn.setAttribute('aria-label', tooltip);
+    btn.setAttribute('aria-pressed', saved ? 'true' : 'false');
+    btn.textContent = '';
+    const svg = createSvgIcon('bookmark', {
+      size: options.size || 12,
+      fill: saved ? 'currentColor' : 'none'
+    });
+    if (svg) btn.appendChild(svg);
+    if (options.showText) {
+      const span = document.createElement('span');
+      span.textContent = saved ? t('bookmarkedLabelShort', {}, lang) : t('bookmarkLabelShort', {}, lang);
+      btn.appendChild(span);
     }
   }
 
@@ -1258,6 +1354,10 @@ export class OverlayUI {
 
     const dmActions = document.createElement('span');
     dmActions.className = 'cc-dm-actions';
+
+    if (typeof this.onToggleBookmark === 'function') {
+      dmActions.appendChild(this._createBookmarkButton(entry, this.settings.language, { size: 11 }));
+    }
 
     const dmOpenBtn = document.createElement('button');
     dmOpenBtn.type = 'button';
@@ -1634,14 +1734,45 @@ export class OverlayUI {
     actions.appendChild(copyBtn);
 
     if (this.settings.screenshotEnabled !== false && typeof this.onCaptureScreenshot === 'function') {
+      const presetSelect = document.createElement('select');
+      presetSelect.className = 'cc-shot-preset-select';
+      presetSelect.setAttribute('aria-label', t('screenshotModeLabel', {}, lang));
+      const presets = [
+        { val: 'video-frame', key: 'screenshotQuickVideo' },
+        { val: 'dark', key: 'screenshotQuickDark' },
+        { val: 'light', key: 'screenshotQuickLight' },
+        { val: 'transparent', key: 'screenshotQuickTransparent' }
+      ];
+      for (const p of presets) {
+        const opt = document.createElement('option');
+        opt.value = p.val;
+        opt.textContent = t(p.key, {}, lang);
+        presetSelect.appendChild(opt);
+      }
+      presetSelect.value =
+        this.settings.screenshotMode === 'card-only'
+          ? (this.settings.screenshotCardTheme || 'dark')
+          : 'video-frame';
+
+      const resolveOverride = (val) =>
+        val === 'video-frame'
+          ? { screenshotMode: 'video-frame' }
+          : { screenshotMode: 'card-only', screenshotCardTheme: val };
+
+      presetSelect.addEventListener('change', () => {
+        this.onSaveSettings?.(resolveOverride(presetSelect.value));
+      });
+      actions.appendChild(presetSelect);
+
       const shotBtn = document.createElement('button');
       shotBtn.type = 'button';
       shotBtn.className = 'cc-btn';
       setIconAndText(shotBtn, 'camera', t('capturePrintBtn', {}, lang), { size: 12 });
       shotBtn.addEventListener('click', () => {
         clearTimeout(copyResetTimer);
+        const override = resolveOverride(presetSelect.value);
         backdrop.remove();
-        this.onCaptureScreenshot(entry);
+        this.onCaptureScreenshot(entry, override);
       });
       actions.appendChild(shotBtn);
     }
@@ -1668,6 +1799,16 @@ export class OverlayUI {
       clearTimeout(copyResetTimer);
       backdrop.remove();
     });
+
+    if (typeof this.onToggleBookmark === 'function') {
+      actions.appendChild(
+        this._createBookmarkButton(entry, lang, {
+          size: 12,
+          showText: true,
+          buttonClass: 'cc-btn cc-bookmark-btn'
+        })
+      );
+    }
 
     const openBtn = document.createElement('button');
     openBtn.type = 'button';

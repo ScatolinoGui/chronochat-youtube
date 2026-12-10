@@ -251,7 +251,7 @@ async function clearIdbCache(videoId) {
   });
 }
 
-function callPageBridge(action, payload = {}, signal, timeoutMs = BRIDGE_TIMEOUT_MS) {
+export function callPageBridge(action, payload = {}, signal, timeoutMs = BRIDGE_TIMEOUT_MS) {
   if (signal?.aborted) {
     return Promise.reject(new DOMException('Aborted', 'AbortError'));
   }

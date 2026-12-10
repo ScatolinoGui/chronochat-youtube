@@ -92,25 +92,27 @@ chronochat-youtube/
 │   └── icons/                       # Ícones da extensão: icon.svg, icon16.png, icon48.png, icon128.png
 └── src/
     ├── shared/
+    │   ├── bookmarks-store.js       # Favoritos e notas privadas em IndexedDB (chronochat_user_data) + Markdown e backup JSON
     │   ├── browser-compat.js        # Camada de compatibilidade WebExtension (browser.* e chrome.*)
     │   ├── cut-exporter.js          # Detecção de picos e exportação local (YouTube Chapters, EDL, FCP7 XML, CSV)
     │   ├── defaults.js              # Configurações padrão, limites (200 a Ilimitado), presets de temas e constantes
     │   ├── i18n.js                  # Dicionário de traduções PT-BR e EN + helper t(key, vars)
     │   ├── icons.js                 # Fábrica segura de ícones SVG inline via createElementNS
-    │   ├── peak-summarizer.js       # Motor local de resumo de picos (tópicos + destaques + Chrome Summarizer opcional)
+    │   ├── peak-summarizer.js       # Motor local de resumo de picos, contexto para IA e Chrome Summarizer opcional
     │   ├── pix-qr.js                # Gerador local de payload BR Code EMV + matriz QR Code em SVG
     │   ├── storage.js               # Wrapper seguro de storage.sync com fallback para storage.local e listener reativo
     │   ├── support-links.js         # Links centralizados de apoio e utilidades com validação https://
     │   └── timestamp-parser.js      # Parser de timestamps (M:SS a HH:MM:SS), filtros anti-ruído, deep links lc= e validação
     ├── content/
-    │   ├── page-bridge.js           # Script no MAIN world para ytcfg/ytInitialData, InnerTube /next e SAPISIDHASH
+    │   ├── page-bridge.js           # Script no MAIN world para ytcfg/ytInitialData, InnerTube /next, get_transcript, pot e SAPISIDHASH
     │   ├── comment-fetcher.js       # Motor InnerTube (/youtubei/v1/next), paginação, cache IndexedDB v2, tokens de like e fallback DOM
+    │   ├── transcript-fetcher.js    # Coleta sob demanda de legendas (get_transcript + captionTracks json3/srv3/XML/VTT) e busca binária O(log n)
     │   ├── sync-engine.js           # Índice ordenado de timestamps com busca binária O(log n), curadoria Top X e fila de exibição
-    │   ├── overlay-ui.js            # UI no Shadow DOM (#chronochat-root): Pill, Live Stack, Danmaku, Spotlight, Like, Responder, Drag & Drop
-    │   ├── screenshot-capture.js    # Captura local em <canvas> com frame do vídeo + balão estilizado e fallback de download
-    │   ├── timeline-heatmap.js      # Gráfico SVG Hype Heatmap na barra, tooltip anti-colisão, resumo de picos e modo Barra Limpa
-    │   ├── radar-drawer.js          # Gaveta Radar (Comentários + Acompanhar vídeo + aba Cortes) e botão "+ Tempo"
-    │   └── main.js                  # Orquestrador SPA (yt-navigate-finish, AbortController, lifecycle do <video>, foco sem autoplay)
+    │   ├── overlay-ui.js            # UI no Shadow DOM (#chronochat-root): Pill, Live Stack, Danmaku, Spotlight, Like, Salvar, Responder, Drag & Drop
+    │   ├── screenshot-capture.js    # Captura local em <canvas> (frame do vídeo + balão ou Clean Card 2x escuro/claro/transparente)
+    │   ├── timeline-heatmap.js      # Gráfico SVG Hype Heatmap, marcadores de salvos, tooltip anti-colisão e resumo de picos com transcrição
+    │   ├── radar-drawer.js          # Gaveta Radar (Comentários + Cortes + Salvos/Notas) e botão "+ Tempo"
+    │   └── main.js                  # Orquestrador SPA (yt-navigate-finish, AbortController, lifecycle do <video>, atalhos e foco sem autoplay)
     ├── popup/
     │   ├── popup.html               # Interface rápida da extensão (status, Top X, troca de modo, grade 3x3, atalhos)
     │   ├── popup.css                # Estilos do popup com tema escuro e scrollbars finas

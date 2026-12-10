@@ -40,15 +40,15 @@ Watching a 4-hour podcast, recorded livestream, concert, or lecture on YouTube w
   - **Hover Actions (No Overlap):** Hovering any active bubble freezes its timer cleanly and reveals `View / reply to comment` and `Screenshot` actions below the text without covering the Like counter.
   - **First-Party Comment Likes:** Like or unlike comments directly from overlay cards, the expand modal, or the Radar drawer using YouTube's authenticated `SAPISIDHASH` first-party endpoint (with DOM fallback).
   - **Direct Reply & Focus:** Jump to the comment in the page DOM when loaded, or open `watch?v=...&lc=...` in a new tab with autoplay neutralized so audio never doubles over your active video.
-  - **Comment Screenshot Capture (`Alt + S`):** Renders the current `<video>` frame together with the styled comment bubble onto a local `<canvas>`, copies to clipboard (with automatic download fallback when clipboard image writes are restricted), or exports PNG/JPEG with optional video footer.
-- **Timeline Hype Heatmap & Local Peak Summary**
+  - **Comment Screenshot Capture (`Alt + S`):** Captures either the current `<video>` frame with the styled bubble or a standalone high-DPI 2x **Clean Card** (`Clean Dark`, `Clean Light`, or `Transparent PNG`, working even on DRM-protected videos), with quick preset selectors in the expand modal and Radar cards, clipboard copy with automatic download fallback, and optional footer.
+- **Timeline Hype Heatmap, Bookmarks & Local Peak Summary**
   - Smooth 100-bucket SVG density curve weighted by comment volume, likes, creator hearts, and pinned status.
-  - **Smart Anti-Collision Tooltip:** Detects YouTube's native `.ytp-tooltip` preview and positions ChronoChat comments cleanly above it with proportional snap and edge clamping.
-  - **Clean Bar Options:** Hide YouTube's native white "Most Replayed" curve, choose `Curve Only`, `Subtle Markers`, `Full`, or `Disabled`, toggle **Ultra Clean Mode** (hover-only), and customize height, opacity, and marker clustering density.
-  - **Local Peak Summarizer:** Clicking a heatmap peak opens an instant local topic + highlight summary card (with progressive optional Chrome Built-in AI `Summarizer` support when available).
-- **Radar Drawer, Follow Video Sync & Cuts Editor Mode**
-  - Player bar button with live timestamp counter badge opening a searchable Shadow DOM side drawer (`Alt + R`) with filters (`All`, `Top liked`, `Creator heart`, `Chronological`) and **Follow video** (`O(log n)` lyric-style active highlight with smart pause on manual scroll).
-  - **Cuts Editor Tab:** Automatically groups comment spikes into highlight clips with adaptive peak spacing, inline title editing, and 100% client-side exports for **YouTube Chapters (`.txt`)**, **CMX 3600 EDL (`.edl`)** for DaVinci Resolve / Premiere Pro, **FCP7 XML (`.xml`)**, and **CSV (`.csv`)**.
+  - **Smart Anti-Collision Tooltip:** Detects YouTube's native `.ytp-tooltip` preview and positions ChronoChat comments and saved bookmarks cleanly above it with proportional snap and edge clamping.
+  - **Clean Bar Options:** Hide YouTube's native white "Most Replayed" curve, choose `Curve Only`, `Subtle Markers`, `Full`, or `Disabled`, toggle **Ultra Clean Mode** (hover-only), and customize height, opacity, marker density, and saved bookmark marker colors.
+  - **Local Peak Summarizer & Transcript Context:** Clicking a heatmap peak or cut opens a local topic + highlight summary card that lazily loads the video's manual or automatic transcript (`Spoken in this segment` with track source badge) and lets you copy a structured prompt (`Copy context for AI`) directly for Gemini, ChatGPT, or Claude.
+- **Radar Drawer, Saved Notes, Follow Video Sync & Cuts Editor Mode**
+  - Player bar button with live timestamp counter badge opening a searchable Shadow DOM side drawer (`Alt + R`) with 3 aligned tabs: **Comments** (filters and `Follow video` `O(log n)` sync), **Cuts** (highlight clustering, EDL/FCP7 XML/YouTube Chapters/CSV exports, and 1-click `Copy context for AI`), and **Saved**.
+  - **Private Bookmarks & Notes (`Alt + B`):** Favorite comments in 1 click or save personal notes (including quick empty timestamp marks) with tags, chronological timeline markers, Markdown `.md` export, and a separate local `chronochat_user_data` IndexedDB database untouched by comment cache clears (with JSON backup import/export in Options).
   - Injects a theme-aware **`Insert H:MM:SS`** button inside YouTube's comment box (`ytd-commentbox`) to stamp the current playback time at your cursor.
 - **Resumable Large-Video Engine (4h to 5h+, 9,000+ Comments)**
   - Configurable auto-load limit (`200`, `400`, `1000`, `2000`, `5000`, or `Unlimited`), `Top` / `Newest` sorting, optional experimental reply-thread fetching, **Load +500 / Load all / Stop** controls, HTTP `429` exponential backoff (`2s / 4s / 8s`), and 24-hour **IndexedDB** persistent cache (viewable and clearable from Options).
@@ -82,13 +82,13 @@ Since ChronoChat has **zero build steps** (`no webpack`, `no npm install`), you 
 
 ### Mozilla Firefox (121+)
 
-1. Generate the Firefox package (copies `manifest.firefox.json` as `manifest.json` inside `dist/chronochat-youtube-v2.0.0-firefox.zip`):
+1. Generate the Firefox package (copies `manifest.firefox.json` as `manifest.json` inside `dist/chronochat-youtube-v2.1.0-firefox.zip`):
    ```bash
    node scripts/pack.mjs
    ```
    *(Or temporarily swap `manifest.firefox.json` into `manifest.json` if loading straight from a folder.)*
 2. Open `about:debugging#/runtime/this-firefox` in Firefox.
-3. Click **Load Temporary Add-on...** and select `dist/chronochat-youtube-v2.0.0-firefox.zip` (or the `manifest.json` from the extracted Firefox folder).
+3. Click **Load Temporary Add-on...** and select `dist/chronochat-youtube-v2.1.0-firefox.zip` (or the `manifest.json` from the extracted Firefox folder).
 4. Open any YouTube video and test ChronoChat normally.
 
 ---
@@ -105,6 +105,7 @@ All shortcuts are customizable in **Options > Shortcuts and backup** (press `Bac
 | `Alt + ]` | Jump to next Hype peak |
 | `Alt + [` | Jump to previous Hype peak |
 | `Alt + S` | Capture screenshot of active or recent comment |
+| `Alt + B` | Open quick note / Saved tab at current playback time |
 
 ---
 
@@ -134,7 +135,7 @@ O **ChronoChat for YouTube** sincroniza comentários com timestamps (`M:SS` até
 
 - **Sem API Key e sem etapa de build:** HTML, CSS e JavaScript ES6+ puros (Manifest V3) com suporte a **Chrome, Brave, Edge, Opera e Firefox 121+** (via `manifest.firefox.json` e `node scripts/pack.mjs`).
 - **Privacidade total:** processamento 100% local, sem servidores externos, sem rastreamento e compatível com **Brave Shields** (coleta first-party via `/youtubei/v1/next`, cache persistente em IndexedDB por 24h e proteção contra rate-limit HTTP 429).
-- **Recursos principais da v2.0.0:** 4 modos de exibição (*Pill*, *Live Stack*, *Danmaku*, *Spotlight*), curtida real e resposta direta sem áudio duplicado na nova aba, captura de print com o frame e o balão (`Alt+S`), aba **Cortes** para editores (capítulos YouTube, EDL para DaVinci Resolve/Premiere, FCP7 XML e CSV), Hype Heatmap SVG com resumo local de picos, gaveta Radar com **Acompanhar vídeo**, botão rápido `+ Tempo` na caixa de comentários, filtros anti-ruído, curadoria Top X e QR Code Pix local na aba de apoio.
+- **Recursos principais (v2.1.0):** 4 modos de exibição (*Pill*, *Live Stack*, *Danmaku*, *Spotlight*), curtida real e resposta direta sem áudio duplicado na nova aba, captura de print em cena do vídeo ou cartão **Clean Card** (`Escuro clean`, `Claro clean`, `Transparente PNG` em 2x, compatível com vídeos com DRM), aba **Salvos** com favoritos e anotações privadas locais (`Alt + B`, marcadores na timeline e exportação Markdown `.md`), aba **Cortes** para editores (capítulos YouTube, EDL para DaVinci Resolve/Premiere, FCP7 XML e CSV), Hype Heatmap SVG com resumo local de picos, transcrição oficial/automática sob demanda e botão **Copiar contexto para IA**, além de filtros anti-ruído, curadoria Top X e QR Code Pix local na aba de apoio.
 
 ---
 

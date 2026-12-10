@@ -13,11 +13,13 @@
 import { t } from '../shared/i18n.js';
 import { createSvgIcon, setIconAndText } from '../shared/icons.js';
 import {
+  buildAiPeakPromptContext,
   canUseBuiltInSummarizer,
   generateBuiltInSummary,
   summarizePeakLocally
 } from '../shared/peak-summarizer.js';
 import { formatTimestamp } from '../shared/timestamp-parser.js';
+import { fetchVideoTranscript, getTranscriptSnippet } from './transcript-fetcher.js';
 
 const HEATMAP_ROOT_ID = 'chronochat-heatmap-root';
 const TOOLTIP_ROOT_ID = 'chronochat-timeline-tooltip-root';
@@ -142,6 +144,7 @@ function buildHeatmapStyles() {
       bottom: -3px;
       height: 14px;
       pointer-events: none;
+      z-index: 6;
     }
 
     .cc-hm-markers.cc-hidden {
@@ -152,8 +155,8 @@ function buildHeatmapStyles() {
     .cc-hm-marker {
       position: absolute;
       bottom: 0;
-      width: 8px;
-      height: 8px;
+      width: 10px;
+      height: 10px;
       transform: translateX(-50%);
       border-radius: 50%;
       background: var(--cc-hm-color, #ff3b5c);
@@ -163,6 +166,11 @@ function buildHeatmapStyles() {
       pointer-events: auto;
       padding: 0;
       transition: transform 140ms ease, box-shadow 140ms ease;
+    }
+    .cc-hm-marker::after {
+      content: '';
+      position: absolute;
+      inset: -5px;
     }
 
     .cc-hm-marker:hover,
@@ -193,6 +201,41 @@ function buildHeatmapStyles() {
       transform: translateX(-50%) scaleY(1.45) scaleX(1.3);
       opacity: 1;
     }
+
+    .cc-hm-bookmark-markers {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: -4px;
+      height: 14px;
+      pointer-events: none;
+      z-index: 4;
+    }
+    .cc-hm-bookmark-markers.cc-hidden {
+      display: none;
+    }
+    .cc-hm-bookmark-marker {
+      position: absolute;
+      bottom: 1px;
+      width: 8px;
+      height: 8px;
+      transform: translateX(-50%) rotate(45deg);
+      border-radius: 2px;
+      background: var(--cc-bm-color, #22c55e);
+      border: 1.5px solid rgba(255, 255, 255, 0.94);
+      box-shadow: 0 0 6px rgba(0, 0, 0, 0.8);
+      cursor: pointer;
+      pointer-events: auto;
+      padding: 0;
+      transition: transform 140ms ease, box-shadow 140ms ease;
+    }
+    .cc-hm-bookmark-marker:hover,
+    .cc-hm-bookmark-marker:focus-visible {
+      transform: translateX(-50%) rotate(45deg) scale(1.4);
+      box-shadow: 0 0 10px var(--cc-bm-color, #22c55e);
+      outline: none;
+      z-index: 5;
+    }
   `;
 }
 
@@ -202,7 +245,7 @@ function buildTooltipStyles() {
       all: initial;
       position: absolute;
       inset: 0;
-      z-index: 200;
+      z-index: 260;
       pointer-events: none;
       overflow: hidden;
       font-family: system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
@@ -270,6 +313,35 @@ function buildTooltipStyles() {
       gap: 6px;
     }
 
+    .cc-hm-tt-saved-box {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+      margin-bottom: 6px;
+      padding: 6px 8px;
+      border-radius: 7px;
+      background: color-mix(in srgb, var(--cc-bm-color, #22c55e) 12%, rgba(19, 24, 35, 0.9));
+      border: 1px solid color-mix(in srgb, var(--cc-bm-color, #22c55e) 42%, transparent);
+    }
+    .cc-hm-tt-saved-badge {
+      display: inline-flex;
+      align-items: center;
+      gap: 4px;
+      font-size: 10px;
+      font-weight: 700;
+      color: color-mix(in srgb, var(--cc-bm-color, #22c55e) 72%, #eef2f8);
+    }
+    .cc-hm-tt-saved-item {
+      font-size: 11.5px;
+      line-height: 1.35;
+      color: #eef2f8;
+      display: -webkit-box;
+      -webkit-box-orient: vertical;
+      -webkit-line-clamp: 2;
+      overflow: hidden;
+      word-break: break-word;
+    }
+
     .cc-hm-tt-item {
       font-size: 11.5px;
       line-height: 1.35;
@@ -320,7 +392,7 @@ function buildTooltipStyles() {
       justify-content: center;
       padding: 16px;
       pointer-events: auto;
-      z-index: 20;
+      z-index: 40;
     }
     .cc-sum-card {
       width: min(410px, 100%);
@@ -398,6 +470,22 @@ function buildTooltipStyles() {
       letter-spacing: 0.04em;
       color: #8f9bb3;
     }
+    .cc-sum-speech-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+    .cc-sum-track-badge {
+      font-size: 10px;
+      font-weight: 600;
+      color: #cbd5e1;
+      background: #131823;
+      border: 1px solid #1e2636;
+      border-radius: 999px;
+      padding: 1px 7px;
+      white-space: nowrap;
+    }
     .cc-sum-tags {
       display: flex;
       flex-wrap: wrap;
@@ -420,6 +508,24 @@ function buildTooltipStyles() {
       font-size: 12px;
       line-height: 1.4;
       color: #eef2f8;
+    }
+    .cc-sum-speech-box {
+      background: #131823;
+      border: 1px solid #1e2636;
+      border-left: 2.5px solid var(--cc-hm-color, #ff3b5c);
+      border-radius: 8px;
+      padding: 8px 10px;
+      font-size: 12px;
+      line-height: 1.45;
+      color: #dce4f0;
+      max-height: 112px;
+      overflow-y: auto;
+      scrollbar-width: thin;
+      scrollbar-color: rgba(255, 255, 255, 0.2) transparent;
+    }
+    .cc-sum-speech-box.cc-muted {
+      color: #8f9bb3;
+      font-style: italic;
     }
     .cc-sum-comments {
       display: flex;
@@ -469,6 +575,7 @@ function buildTooltipStyles() {
       display: flex;
       align-items: center;
       justify-content: flex-end;
+      flex-wrap: wrap;
       gap: 8px;
       padding-top: 2px;
     }
@@ -504,14 +611,20 @@ export class TimelineHeatmap {
    * @param {HTMLVideoElement} options.videoEl
    * @param {object} options.settings
    */
-  constructor({ playerEl, videoEl, settings }) {
+  constructor({ playerEl, videoEl, settings, videoId = null, getVideoMeta = null, onToast = null }) {
     this.playerEl = playerEl;
     this.videoEl = videoEl;
     this.settings = settings;
+    this.videoId = videoId;
+    this.getVideoMeta = getVideoMeta;
+    this.onToast = onToast;
 
     this.destroyed = false;
+    this._summaryTranscriptAbort = null;
     this.entries = [];
     this.sortedEntries = [];
+    this.bookmarks = [];
+    this.sortedBookmarks = [];
     /** @type {Array<{ bucketIndex: number, timestampSec: number, count: number, score: number, topEntries: Array<object> }>} */
     this.peaks = [];
 
@@ -520,6 +633,7 @@ export class TimelineHeatmap {
     this.wrapEl = null;
     this.svgEl = null;
     this.markersEl = null;
+    this.bookmarkMarkersEl = null;
 
     this.tooltipHostEl = null;
     this.tooltipShadow = null;
@@ -628,8 +742,12 @@ export class TimelineHeatmap {
     this.markersEl = document.createElement('div');
     this.markersEl.className = 'cc-hm-markers';
 
+    this.bookmarkMarkersEl = document.createElement('div');
+    this.bookmarkMarkersEl.className = 'cc-hm-bookmark-markers';
+
     this.wrapEl.appendChild(this.svgEl);
     this.wrapEl.appendChild(this.markersEl);
+    this.wrapEl.appendChild(this.bookmarkMarkersEl);
 
     this.shadow.appendChild(styleEl);
     this.shadow.appendChild(this.wrapEl);
@@ -661,6 +779,15 @@ export class TimelineHeatmap {
     this.entries = Array.isArray(entries) ? entries : [];
     this.sortedEntries = [...this.entries].sort(
       (a, b) => a.timestampSec - b.timestampSec || (b.likes || 0) - (a.likes || 0)
+    );
+    this.render();
+  }
+
+  setBookmarks(bookmarks) {
+    if (this.destroyed) return;
+    this.bookmarks = Array.isArray(bookmarks) ? bookmarks : [];
+    this.sortedBookmarks = [...this.bookmarks].sort(
+      (a, b) => (a.timestampSec || 0) - (b.timestampSec || 0)
     );
     this.render();
   }
@@ -717,22 +844,47 @@ export class TimelineHeatmap {
     if (!this.hostEl || !this.wrapEl || !this.svgEl || !this.markersEl) return;
 
     const color = this.settings.heatmapColor || this.settings.accentColor || '#ff3b5c';
+    const bmColor = this.settings.bookmarkMarkerColor || '#22c55e';
     const heightPx = Math.min(48, Math.max(14, Number(this.settings.heatmapHeightPx) || 24));
     const opacityRatio = Math.min(1, Math.max(0.15, (Number(this.settings.heatmapOpacity) || 55) / 100));
 
     this.hostEl.style.setProperty('--cc-hm-color', color);
     this.hostEl.style.setProperty('--cc-hm-height', `${heightPx}px`);
     this.hostEl.style.setProperty('--cc-hm-opacity', opacityRatio.toFixed(2));
+    this.hostEl.style.setProperty('--cc-bm-color', bmColor);
     this.tooltipHostEl?.style.setProperty('--cc-hm-color', color);
+    this.tooltipHostEl?.style.setProperty('--cc-bm-color', bmColor);
     this.tooltipHostEl?.style.setProperty('--cc-accent', this.settings.accentColor || '#ff3b5c');
 
     this._syncUltraCleanState();
 
     const duration = this.videoEl?.duration;
     const style = this._resolveTimelineStyle();
+    const showBookmarkMarkers =
+      Boolean(this.settings.enabled) &&
+      this.settings.bookmarkMarkersEnabled !== false &&
+      this.sortedBookmarks.length > 0 &&
+      Number.isFinite(duration) &&
+      duration > 0;
 
-    if (!this.settings.enabled || !Number.isFinite(duration) || duration <= 0 || this.sortedEntries.length === 0) {
+    this._renderBookmarkMarkers(duration, showBookmarkMarkers);
+
+    const hasCommentsToDraw =
+      Boolean(this.settings.enabled) &&
+      Number.isFinite(duration) &&
+      duration > 0 &&
+      this.sortedEntries.length > 0;
+
+    if (!hasCommentsToDraw && !showBookmarkMarkers) {
       this.wrapEl.classList.add('cc-hidden');
+      this.peaks = [];
+      return;
+    }
+
+    if (!hasCommentsToDraw) {
+      this.wrapEl.classList.remove('cc-hidden');
+      this.svgEl.classList.add('cc-hidden');
+      this.markersEl.classList.add('cc-hidden');
       this.peaks = [];
       return;
     }
@@ -791,7 +943,9 @@ export class TimelineHeatmap {
       });
 
     if (style === 'disabled') {
-      this.wrapEl.classList.add('cc-hidden');
+      this.svgEl.classList.add('cc-hidden');
+      this.markersEl.classList.add('cc-hidden');
+      this.wrapEl.classList.toggle('cc-hidden', !showBookmarkMarkers);
       return;
     }
 
@@ -823,16 +977,15 @@ export class TimelineHeatmap {
         marker.style.left = `${pct.toFixed(2)}%`;
         marker.setAttribute('aria-label', `${formatTimestamp(peak.timestampSec)} (${peak.count})`);
 
-        marker.addEventListener('pointerdown', (ev) => {
+        const blockDragEvents = (ev) => {
           if (this.settings.peakSummaryEnabled !== false) {
+            ev.preventDefault();
             ev.stopPropagation();
           }
-        });
-        marker.addEventListener('mousedown', (ev) => {
-          if (this.settings.peakSummaryEnabled !== false) {
-            ev.stopPropagation();
-          }
-        });
+        };
+        marker.addEventListener('pointerdown', blockDragEvents);
+        marker.addEventListener('mousedown', blockDragEvents);
+        marker.addEventListener('touchstart', blockDragEvents, { passive: false });
         marker.addEventListener('click', (ev) => {
           ev.preventDefault();
           ev.stopPropagation();
@@ -850,6 +1003,35 @@ export class TimelineHeatmap {
 
         this.markersEl.appendChild(marker);
       }
+    }
+  }
+
+  _renderBookmarkMarkers(duration, showBookmarkMarkers) {
+    if (!this.bookmarkMarkersEl) return;
+    while (this.bookmarkMarkersEl.firstChild) {
+      this.bookmarkMarkersEl.removeChild(this.bookmarkMarkersEl.firstChild);
+    }
+    this.bookmarkMarkersEl.classList.toggle('cc-hidden', !showBookmarkMarkers);
+    if (!showBookmarkMarkers || !Number.isFinite(duration) || duration <= 0) return;
+
+    for (const bm of this.sortedBookmarks) {
+      const pct = Math.min(99, Math.max(1, ((bm.timestampSec || 0) / duration) * 100));
+      const marker = document.createElement('button');
+      marker.type = 'button';
+      marker.className = 'cc-hm-bookmark-marker';
+      marker.style.left = `${pct.toFixed(2)}%`;
+      const tsStr = bm.timestampFormatted || formatTimestamp(bm.timestampSec || 0);
+      marker.setAttribute('aria-label', `${tsStr}: ${bm.text || ''}`);
+      marker.addEventListener('pointerdown', (ev) => ev.stopPropagation());
+      marker.addEventListener('mousedown', (ev) => ev.stopPropagation());
+      marker.addEventListener('click', (ev) => {
+        ev.preventDefault();
+        ev.stopPropagation();
+        if (this.videoEl && Number.isFinite(bm.timestampSec)) {
+          this.videoEl.currentTime = Math.max(0, bm.timestampSec - 1);
+        }
+      });
+      this.bookmarkMarkersEl.appendChild(marker);
     }
   }
 
@@ -1071,13 +1253,14 @@ export class TimelineHeatmap {
     const ratio = Math.min(1, Math.max(0, (clientX - barRect.left) / barRect.width));
     const cursorSec = ratio * duration;
     const matches = this._findNearbyComments(cursorSec, duration);
+    const bookmarkMatches = this._findNearbyBookmarks(cursorSec, duration);
 
-    if (matches.length === 0) {
+    if (matches.length === 0 && bookmarkMatches.length === 0) {
       this._hideTooltip();
       return;
     }
 
-    this._renderTooltipContent(cursorSec, matches);
+    this._renderTooltipContent(cursorSec, matches, bookmarkMatches);
 
     // Position above native .ytp-tooltip if visible, or 16px above progress bar, clamped to player & drawer bounds.
     const playerRect = this.playerEl.getBoundingClientRect();
@@ -1122,10 +1305,64 @@ export class TimelineHeatmap {
     return kws.some((kw) => kw && text.includes(String(kw).toLowerCase()));
   }
 
-  _renderTooltipContent(cursorSec, matches) {
+  _findNearbyBookmarks(cursorSec, duration) {
+    if (this.settings.bookmarkMarkersEnabled === false || this.sortedBookmarks.length === 0) {
+      return [];
+    }
+    const windowSec = Math.min(45, Math.max(5, duration * 0.008));
+    return this.sortedBookmarks
+      .filter((bm) => Math.abs((bm.timestampSec || 0) - cursorSec) <= windowSec)
+      .sort((a, b) => Math.abs((a.timestampSec || 0) - cursorSec) - Math.abs((b.timestampSec || 0) - cursorSec));
+  }
+
+  _renderTooltipContent(cursorSec, matches, bookmarkMatches = []) {
     if (!this.tooltipEl) return;
     while (this.tooltipEl.firstChild) {
       this.tooltipEl.removeChild(this.tooltipEl.firstChild);
+    }
+
+    if (bookmarkMatches.length > 0) {
+      const savedBox = document.createElement('div');
+      savedBox.className = 'cc-hm-tt-saved-box';
+
+      const savedBadge = document.createElement('span');
+      savedBadge.className = 'cc-hm-tt-saved-badge';
+      setIconAndText(savedBadge, 'bookmark', t('heatmapTooltipSavedBadge', {}, this.settings.language), {
+        size: 11
+      });
+      savedBox.appendChild(savedBadge);
+
+      for (const bm of bookmarkMatches.slice(0, 2)) {
+        const bmRow = document.createElement('div');
+        bmRow.className = 'cc-hm-tt-saved-item';
+
+        const tsSpan = document.createElement('span');
+        tsSpan.className = 'cc-hm-tt-ts';
+        const tsStr = bm.timestampFormatted || formatTimestamp(bm.timestampSec || 0);
+        tsSpan.textContent = tsStr;
+
+        const cleanBmText = String(bm.text || '').trim();
+        const authorSpan = document.createElement('span');
+        authorSpan.className = 'cc-hm-tt-author';
+        authorSpan.textContent = `${bm.author || t('savedKindNote', {}, this.settings.language)}:`;
+
+        bmRow.appendChild(tsSpan);
+        if (cleanBmText) {
+          bmRow.appendChild(authorSpan);
+          bmRow.appendChild(document.createTextNode(cleanBmText));
+        } else {
+          bmRow.appendChild(
+            document.createTextNode(t('savedEmptyNoteLabel', { time: tsStr }, this.settings.language))
+          );
+        }
+        savedBox.appendChild(bmRow);
+      }
+
+      this.tooltipEl.appendChild(savedBox);
+    }
+
+    if (matches.length === 0) {
+      return;
     }
 
     const head = document.createElement('div');
@@ -1184,6 +1421,8 @@ export class TimelineHeatmap {
   }
 
   _closePeakSummary() {
+    this._summaryTranscriptAbort?.abort();
+    this._summaryTranscriptAbort = null;
     if (this.summaryBackdropEl) {
       this.summaryBackdropEl.remove();
       this.summaryBackdropEl = null;
@@ -1220,10 +1459,20 @@ export class TimelineHeatmap {
     this._closePeakSummary();
 
     const lang = this.settings.language || 'pt-BR';
-    const summary = summarizePeakLocally(entries, { timestampSec, language: lang });
+    const summary = summarizePeakLocally(entries, {
+      timestampSec,
+      language: lang,
+      stripLeadingTimestamp: this.settings.stripLeadingTimestamp !== false
+    });
 
     const backdrop = document.createElement('div');
     backdrop.className = 'cc-sum-backdrop';
+
+    const openDrawerRect = this._getOpenDrawerRect();
+    const playerWidth = this.playerEl?.getBoundingClientRect().width || 0;
+    if (openDrawerRect && playerWidth - openDrawerRect.width >= 310) {
+      backdrop.style.paddingRight = `${Math.round(openDrawerRect.width + 24)}px`;
+    }
 
     const card = document.createElement('section');
     card.className = 'cc-sum-card';
@@ -1291,6 +1540,28 @@ export class TimelineHeatmap {
     aiSlot.hidden = true;
     card.appendChild(aiSlot);
 
+    const speechSection = document.createElement('div');
+    speechSection.hidden = true;
+    speechSection.style.display = 'flex';
+    speechSection.style.flexDirection = 'column';
+    speechSection.style.gap = '6px';
+    const speechHead = document.createElement('div');
+    speechHead.className = 'cc-sum-speech-head';
+    const speechLabel = document.createElement('div');
+    speechLabel.className = 'cc-sum-sec-label';
+    speechLabel.textContent = t('peakSummarySpeechLabel', {}, lang);
+    const speechTrackBadge = document.createElement('span');
+    speechTrackBadge.className = 'cc-sum-track-badge';
+    speechTrackBadge.hidden = true;
+    speechHead.appendChild(speechLabel);
+    speechHead.appendChild(speechTrackBadge);
+    const speechBox = document.createElement('div');
+    speechBox.className = 'cc-sum-speech-box';
+    speechSection.appendChild(speechHead);
+    speechSection.appendChild(speechBox);
+    speechSection.hidden = true;
+    card.appendChild(speechSection);
+
     if (summary.representativeComments.length > 0) {
       const cmtLabel = document.createElement('div');
       cmtLabel.className = 'cc-sum-sec-label';
@@ -1334,6 +1605,85 @@ export class TimelineHeatmap {
     const actions = document.createElement('div');
     actions.className = 'cc-sum-actions';
 
+    let loadedTranscriptText = '';
+    let transcriptPromise = null;
+    if (this.settings.transcriptInPeakSummary !== false && this.videoId) {
+      speechSection.hidden = false;
+      speechBox.classList.add('cc-muted');
+      speechBox.textContent = t('transcriptLoadingText', {}, lang);
+
+      const abortCtrl = new AbortController();
+      this._summaryTranscriptAbort = abortCtrl;
+      transcriptPromise = fetchVideoTranscript(this.videoId, {
+        preferredLanguage: lang,
+        signal: abortCtrl.signal
+      })
+        .then((res) => {
+          if (this.destroyed || abortCtrl.signal.aborted || this.summaryBackdropEl !== backdrop) {
+            return '';
+          }
+          if (!res?.available || !Array.isArray(res.segments) || res.segments.length === 0) {
+            speechBox.classList.add('cc-muted');
+            speechBox.textContent = t('transcriptUnavailableText', {}, lang);
+            return '';
+          }
+          const snippet = getTranscriptSnippet(res.segments, summary.timestampSec, 15, 15);
+          if (!snippet.text) {
+            speechBox.classList.add('cc-muted');
+            speechBox.textContent = t('transcriptUnavailableText', {}, lang);
+            return '';
+          }
+          loadedTranscriptText = snippet.text;
+          speechBox.classList.remove('cc-muted');
+          speechBox.textContent = snippet.text;
+          const rawTrackName = String(res.trackLabel || res.languageCode || '').replace(/\s*\(auto[^)]*\)/i, '').trim();
+          const kindTag = res.isAutoGenerated
+            ? t('transcriptAutoTag', {}, lang)
+            : t('transcriptManualTag', {}, lang);
+          speechTrackBadge.textContent = rawTrackName ? `${rawTrackName} (${kindTag})` : kindTag;
+          speechTrackBadge.hidden = false;
+          return snippet.text;
+        })
+        .catch(() => {
+          if (!this.destroyed && this.summaryBackdropEl === backdrop) {
+            speechBox.classList.add('cc-muted');
+            speechBox.textContent = t('transcriptUnavailableText', {}, lang);
+          }
+          return '';
+        });
+    }
+
+    const copyAiBtn = document.createElement('button');
+    copyAiBtn.type = 'button';
+    copyAiBtn.className = 'cc-sum-btn';
+    setIconAndText(copyAiBtn, 'sparkles', t('peakSummaryCopyAiBtn', {}, lang), { size: 12 });
+    copyAiBtn.addEventListener('click', async () => {
+      if (transcriptPromise && !loadedTranscriptText) {
+        try {
+          loadedTranscriptText = (await transcriptPromise) || loadedTranscriptText;
+        } catch {
+          // Proceed cleanly with comments only if transcript wasn't available.
+        }
+      }
+      const meta = this.getVideoMeta?.() || {};
+      const promptText = buildAiPeakPromptContext({
+        videoTitle: meta.title || '',
+        channelName: meta.channelName || '',
+        peakTimestampSec: summary.timestampSec,
+        transcriptText: loadedTranscriptText,
+        comments: entries,
+        language: lang,
+        maxComments: 15,
+        stripLeadingTimestamp: this.settings.stripLeadingTimestamp !== false
+      });
+      try {
+        await navigator.clipboard.writeText(promptText);
+        this.onToast?.(t('toastAiContextCopied', {}, lang));
+      } catch {
+        // Ignore clipboard failure in restricted context.
+      }
+    });
+
     const jumpBtn = document.createElement('button');
     jumpBtn.type = 'button';
     jumpBtn.className = 'cc-sum-btn cc-primary';
@@ -1345,6 +1695,7 @@ export class TimelineHeatmap {
       this._closePeakSummary();
     });
 
+    actions.appendChild(copyAiBtn);
     actions.appendChild(jumpBtn);
     card.appendChild(actions);
 

@@ -33,7 +33,8 @@
     overlayMod,
     heatmapMod,
     radarMod,
-    screenshotMod
+    screenshotMod,
+    bookmarksMod
   ] = await Promise.all([
     import(resolveExtUrl('src/shared/browser-compat.js')),
     import(resolveExtUrl('src/shared/defaults.js')),
@@ -45,7 +46,8 @@
     import(resolveExtUrl('src/content/overlay-ui.js')),
     import(resolveExtUrl('src/content/timeline-heatmap.js')),
     import(resolveExtUrl('src/content/radar-drawer.js')),
-    import(resolveExtUrl('src/content/screenshot-capture.js'))
+    import(resolveExtUrl('src/content/screenshot-capture.js')),
+    import(resolveExtUrl('src/shared/bookmarks-store.js'))
   ]);
 
   const { addRuntimeMessageListener } = compatMod;
@@ -77,6 +79,12 @@
   const { TimelineHeatmap } = heatmapMod;
   const { RadarDrawer } = radarMod;
   const { captureCommentScreenshot } = screenshotMod;
+  const {
+    deleteBookmark,
+    findMatchingCommentBookmark,
+    listBookmarksByVideo,
+    saveBookmark
+  } = bookmarksMod;
 
   let settings = await getSettings();
   logger.setDebugMode(settings.debugMode);
@@ -118,7 +126,8 @@
     usedFallback: false,
     fromCache: false,
     reason: null,
-    entries: []
+    entries: [],
+    bookmarks: []
   };
 
   function getCurrentWatchVideoId() {
@@ -145,6 +154,99 @@
     );
     const name = el?.textContent?.trim();
     return name || null;
+  }
+
+  function getCurrentVideoTitle(expectedVideoId = activeVideoId) {
+    const flexy = document.querySelector('ytd-watch-flexy');
+    const flexyVideoId = flexy?.getAttribute('video-id');
+    if (expectedVideoId && flexyVideoId && flexyVideoId !== expectedVideoId) {
+      return '';
+    }
+    const titleNode =
+      document.querySelector('h1.ytd-watch-metadata yt-formatted-string') ||
+      document.querySelector('#title h1 yt-formatted-string');
+    return (
+      titleNode?.textContent?.trim() ||
+      String(document.title || '').replace(/\s*-\s*YouTube$/i, '').trim()
+    );
+  }
+
+  async function refreshVideoBookmarks(videoId = activeVideoId) {
+    if (!videoId) {
+      sessionState.bookmarks = [];
+      return;
+    }
+    try {
+      const list = await listBookmarksByVideo(videoId);
+      if (activeVideoId !== videoId) return;
+      sessionState.bookmarks = list;
+      overlayUI?.setBookmarks(list);
+      radarDrawer?.setBookmarks(list);
+      timelineHeatmap?.setBookmarks(list);
+    } catch (err) {
+      logger.warn('bookmarks', 'Failed to load video bookmarks:', err);
+    }
+  }
+
+  async function handleToggleBookmark(entry) {
+    if (!activeVideoId || !entry) return;
+    if (entry.isDemo || String(entry.id || '').startsWith('demo_')) {
+      showPlayerToast(t('toastDemoActionBlocked', {}, settings.language));
+      return;
+    }
+    try {
+      const existing = findMatchingCommentBookmark(sessionState.bookmarks, entry);
+      if (existing) {
+        await deleteBookmark(existing.id);
+        await refreshVideoBookmarks(activeVideoId);
+        showPlayerToast(t('toastBookmarkRemoved', {}, settings.language));
+      } else {
+        await saveBookmark({
+          videoId: activeVideoId,
+          videoTitle: getCurrentVideoTitle(activeVideoId),
+          channelName: getCurrentChannelName(activeVideoId) || '',
+          kind: 'comment',
+          timestampSec: entry.timestampSec || 0,
+          text: entry.fullText || entry.text || '',
+          author: entry.author || 'Anonymous',
+          commentId: entry.commentId || null,
+          tags: []
+        });
+        await refreshVideoBookmarks(activeVideoId);
+        showPlayerToast(t('toastBookmarkAdded', {}, settings.language));
+      }
+    } catch (err) {
+      logger.warn('bookmarks', 'Failed to toggle bookmark:', err);
+    }
+  }
+
+  async function handleSaveBookmark(payload) {
+    if (!activeVideoId || !payload) return false;
+    try {
+      const saved = await saveBookmark({
+        ...payload,
+        videoId: activeVideoId,
+        videoTitle: payload.videoTitle || getCurrentVideoTitle(activeVideoId),
+        channelName: payload.channelName || getCurrentChannelName(activeVideoId) || ''
+      });
+      await refreshVideoBookmarks(activeVideoId);
+      showPlayerToast(t('toastNoteSaved', { time: saved.timestampFormatted }, settings.language));
+      return true;
+    } catch (err) {
+      logger.warn('bookmarks', 'Failed to save note:', err);
+      return false;
+    }
+  }
+
+  async function handleDeleteBookmark(id) {
+    if (!activeVideoId || !id) return;
+    try {
+      await deleteBookmark(id);
+      await refreshVideoBookmarks(activeVideoId);
+      showPlayerToast(t('toastBookmarkRemoved', {}, settings.language));
+    } catch (err) {
+      logger.warn('bookmarks', 'Failed to delete bookmark:', err);
+    }
   }
 
   function isChannelMuted(channelName, cfg = settings) {
@@ -447,6 +549,7 @@
     sessionState.fromCache = false;
     sessionState.reason = null;
     sessionState.entries = [];
+    sessionState.bookmarks = [];
   }
 
   /**
@@ -613,11 +716,12 @@
     }
   }
 
-  async function handleCaptureScreenshot(explicitEntry = null) {
+  async function handleCaptureScreenshot(explicitEntry = null, modeOverride = null) {
     if (!settings.enabled || settings.screenshotEnabled === false) return;
     const { playerEl, videoEl } = queryPlayerElements();
     const targetVideo = activeVideoEl || videoEl;
-    if (!targetVideo || !playerEl) return;
+    const effectiveMode = modeOverride?.screenshotMode ?? settings.screenshotMode;
+    if ((!targetVideo || !playerEl) && effectiveMode !== 'card-only') return;
 
     const entry = explicitEntry || overlayUI?.getCaptureTargetEntry();
     if (!entry) {
@@ -631,6 +735,7 @@
       entry,
       settings,
       videoId: activeVideoId,
+      modeOverride,
       onToast: showPlayerToast
     });
   }
@@ -1012,11 +1117,14 @@
           logger.warn('storage', 'Failed to persist overlay position:', err);
         });
       },
-      onCaptureScreenshot: (entry) => {
-        handleCaptureScreenshot(entry);
+      onCaptureScreenshot: (entry, modeOverride) => {
+        handleCaptureScreenshot(entry, modeOverride);
       },
       onToggleLike: (entry) => {
         handleToggleLike(entry);
+      },
+      onToggleBookmark: (entry) => {
+        handleToggleBookmark(entry);
       },
       onOpenComment: (entry, opts) => {
         handleOpenComment(entry, opts);
@@ -1036,7 +1144,13 @@
     timelineHeatmap = new TimelineHeatmap({
       playerEl,
       videoEl,
-      settings
+      settings,
+      videoId,
+      getVideoMeta: () => ({
+        title: getCurrentVideoTitle(videoId),
+        channelName: getCurrentChannelName(videoId) || ''
+      }),
+      onToast: showPlayerToast
     });
 
     radarDrawer = new RadarDrawer({
@@ -1045,8 +1159,8 @@
       settings,
       videoId,
       onJumpNextHype: () => jumpToHypePeak('next'),
-      onCaptureScreenshot: (entry) => {
-        handleCaptureScreenshot(entry);
+      onCaptureScreenshot: (entry, modeOverride) => {
+        handleCaptureScreenshot(entry, modeOverride);
       },
       onOpenPeakSummary: (cut) => {
         timelineHeatmap?.openPeakSummaryAtTimestamp(cut.timestampSec, cut.topComments || []);
@@ -1060,6 +1174,13 @@
       onToggleLike: (entry) => {
         handleToggleLike(entry);
       },
+      onToggleBookmark: (entry) => {
+        handleToggleBookmark(entry);
+      },
+      onSaveBookmark: (payload) => handleSaveBookmark(payload),
+      onDeleteBookmark: (id) => {
+        handleDeleteBookmark(id);
+      },
       onOpenComment: (entry, opts) => {
         handleOpenComment(entry, opts);
       },
@@ -1067,6 +1188,8 @@
         showPlayerToast(t('toastDemoActionBlocked', {}, settings.language));
       }
     });
+
+    refreshVideoBookmarks(videoId);
 
     const onDurationAvailable = () => {
       const nextDuration = readFiniteDuration(videoEl);
@@ -1250,6 +1373,12 @@
     if (settings.screenshotEnabled !== false && matchesShortcut(ev, sc.captureScreenshot)) {
       ev.preventDefault();
       handleCaptureScreenshot(null);
+      return;
+    }
+
+    if (matchesShortcut(ev, sc.quickBookmark)) {
+      ev.preventDefault();
+      radarDrawer?.openToTab('saved', { focusNoteInput: true, pauseVideo: true });
     }
   });
 
@@ -1403,6 +1532,13 @@
 
     if (message.type === 'CHRONOCHAT_CLEAR_ALL_CACHE') {
       clearCommentCache(null)
+        .then(() => sendResponse({ ok: true }))
+        .catch(() => sendResponse({ ok: false }));
+      return true;
+    }
+
+    if (message.type === 'CHRONOCHAT_BOOKMARKS_UPDATED') {
+      refreshVideoBookmarks(activeVideoId)
         .then(() => sendResponse({ ok: true }))
         .catch(() => sendResponse({ ok: false }));
       return true;

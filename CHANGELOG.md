@@ -2,6 +2,24 @@
 
 All notable changes to **ChronoChat for YouTube** are documented in this file.
 
+## [2.1.0] - 2026-12-10
+
+### Added
+- **Clean Card Comment Screenshots:**
+  - Added `card-only` mode in `src/content/screenshot-capture.js` (`renderCleanCommentCard`) rendering high-DPI 2x editorial comment cards in **Clean Dark**, **Clean Light**, and **Transparent PNG** themes, with optional video/channel context footer and full support for DRM-protected videos.
+  - Added quick capture style selectors in the expand modal, a shared style popover inside Radar comment cards, and dedicated options under **Options > Extras**.
+- **Private Bookmarks & Timestamped Notes (`src/shared/bookmarks-store.js`):**
+  - Added a dedicated IndexedDB database (`chronochat_user_data`) isolated from comment cache cleanup, with cross-origin `storage.local` mirroring so Options and YouTube stay synchronized.
+  - Added 1-click bookmark toggles on overlay bubbles, expand modal, and Radar cards, plus the **Saved** tab inside Radar with quick notes (including empty timestamp-only marks via `Enter`), quick/custom tags, inline editing, tag/text filtering, and `.md` Markdown export.
+  - Added configurable diamond timeline markers (`bookmarkMarkersEnabled`, `bookmarkMarkerColor`), highlighted saved items at the top of the hover tooltip, `Alt + B` quick note shortcut, and JSON backup import/export with confirmation under **Options > Shortcuts and backup**.
+- **On-Demand Video Transcripts & Copy Context for AI:**
+  - Added multi-layer `MAIN`-world transcript extraction (`src/content/page-bridge.js`, `src/content/transcript-fetcher.js`) combining non-intrusive `pot` token reuse, deep `POST /youtubei/v1/get_transcript` (`transcriptSegmentRenderer` and `transcriptCueRenderer`), `captionTracks` (`json3`, `srv3`, classic XML, WebVTT), and silent player fallback, prioritizing active and manual tracks over ASR.
+  - Added **Spoken in this segment** with manual/auto track badge inside the Peak Summary popover, plus 1-click **Copy context for AI** buttons in both the Peak Summary popover and every card of the **Cuts** tab, stripping redundant markdown timestamps from representative comments.
+
+### Fixed
+- Kept the 3 Radar tabs (`Comments`, `Cuts`, `Saved`) aligned on a single horizontal row and compact single-line card footers with a shared screenshot preset popover.
+- Enlarged heatmap peak marker hit areas and centered the Peak Summary popover cleanly to the left when the Radar drawer is open.
+
 ## [2.0.0] - 2026-12-10
 
 ### Added

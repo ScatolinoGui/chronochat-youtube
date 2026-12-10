@@ -13,6 +13,8 @@ import {
 import {
   DEFAULT_SETTINGS,
   LIMITS,
+  SCREENSHOT_CARD_THEMES,
+  SCREENSHOT_MODES,
   THEME_PRESETS,
   TIMELINE_STYLES,
   cloneDefaults,
@@ -132,6 +134,12 @@ export function mergeWithDefaults(raw) {
   merged.timelineUltraClean = Boolean(merged.timelineUltraClean);
   merged.heatmapTooltipEnabled = merged.heatmapTooltipEnabled !== false;
   merged.peakSummaryEnabled = merged.peakSummaryEnabled !== false;
+  merged.transcriptInPeakSummary = merged.transcriptInPeakSummary !== false;
+  merged.bookmarkMarkersEnabled = merged.bookmarkMarkersEnabled !== false;
+  merged.bookmarkMarkerColor =
+    typeof merged.bookmarkMarkerColor === 'string' && /^#[0-9a-fA-F]{6}$/.test(merged.bookmarkMarkerColor.trim())
+      ? merged.bookmarkMarkerColor.trim()
+      : base.bookmarkMarkerColor;
   merged.radarAutoSync = Boolean(merged.radarAutoSync);
   merged.heatmapHeightPx = clampNumber(merged.heatmapHeightPx, 14, 48, base.heatmapHeightPx);
   merged.heatmapOpacity = clampNumber(merged.heatmapOpacity, 15, 100, base.heatmapOpacity);
@@ -144,6 +152,16 @@ export function mergeWithDefaults(raw) {
     : base.screenshotAction;
   merged.screenshotWatermark = Boolean(merged.screenshotWatermark);
   merged.screenshotFormat = merged.screenshotFormat === 'jpeg' ? 'jpeg' : 'png';
+  merged.screenshotMode = SCREENSHOT_MODES.includes(merged.screenshotMode)
+    ? merged.screenshotMode
+    : base.screenshotMode;
+  merged.screenshotCardTheme = SCREENSHOT_CARD_THEMES.includes(merged.screenshotCardTheme)
+    ? merged.screenshotCardTheme
+    : base.screenshotCardTheme;
+  merged.screenshotCardShowContext = merged.screenshotCardShowContext !== false;
+  merged.screenshotCardScale = Math.round(
+    clampNumber(merged.screenshotCardScale, 1, 3, base.screenshotCardScale)
+  );
 
   merged.editorModeEnabled = merged.editorModeEnabled !== false;
   merged.editorTopCount = Math.round(clampNumber(merged.editorTopCount, 5, 50, base.editorTopCount));

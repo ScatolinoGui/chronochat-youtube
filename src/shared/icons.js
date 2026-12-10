@@ -137,6 +137,29 @@ const ICON_SHAPES = Object.freeze({
   reply: [
     ['polyline', { points: '9 17 4 12 9 7' }],
     ['path', { d: 'M20 18v-2a4 4 0 0 0-4-4H4' }]
+  ],
+  bookmark: [
+    ['path', { d: 'M19 21l-7-5-7 5V5a2 2 0 0 1 2-2h10a2 2 0 0 1 2 2z' }]
+  ],
+  edit: [
+    ['path', { d: 'M12 20h9' }],
+    ['path', { d: 'M16.5 3.5a2.121 2.121 0 0 1 3 3L7 19l-4 1 1-4L16.5 3.5z' }]
+  ],
+  trash: [
+    ['polyline', { points: '3 6 5 6 21 6' }],
+    ['path', { d: 'M19 6v14a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2V6m3 0V4a2 2 0 0 1 2-2h4a2 2 0 0 1 2 2v2' }]
+  ],
+  plus: [
+    ['line', { x1: '12', y1: '5', x2: '12', y2: '19' }],
+    ['line', { x1: '5', y1: '12', x2: '19', y2: '12' }]
+  ],
+  sparkles: [
+    ['path', { d: 'M12 3l1.9 5.1L19 10l-5.1 1.9L12 17l-1.9-5.1L5 10l5.1-1.9L12 3z' }],
+    ['path', { d: 'M19 3v4' }],
+    ['path', { d: 'M21 5h-4' }]
+  ],
+  chevronDown: [
+    ['polyline', { points: '6 9 12 15 18 9' }]
   ]
 });
 
@@ -160,7 +183,7 @@ export function createSvgIcon(name, options = {}) {
   svg.setAttribute('viewBox', '0 0 24 24');
   svg.setAttribute('width', String(size));
   svg.setAttribute('height', String(size));
-  svg.setAttribute('fill', 'none');
+  svg.setAttribute('fill', options.fill || 'none');
   svg.setAttribute('stroke', 'currentColor');
   svg.setAttribute('stroke-width', String(strokeWidth));
   svg.setAttribute('stroke-linecap', 'round');
