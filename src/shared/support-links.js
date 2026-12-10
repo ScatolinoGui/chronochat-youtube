@@ -8,7 +8,7 @@ import { sanitizeHttpsUrl } from './timestamp-parser.js';
 export const SUPPORT_LINKS = Object.freeze({
   githubRepo: 'https://github.com/ScatolinoGui/chronochat-youtube',
   reportBug: 'https://github.com/ScatolinoGui/chronochat-youtube/issues/new/choose',
-  privacyPolicy: 'https://github.com/ScatolinoGui/chronochat-youtube#privacy--security',
+  privacyPolicy: 'https://github.com/ScatolinoGui/chronochat-youtube/blob/main/PRIVACY.md',
   githubSponsors: '',
   kofi: 'https://ko-fi.com/scatolinogui',
   buyMeACoffee: 'https://buymeacoffee.com/scatolinogui',
