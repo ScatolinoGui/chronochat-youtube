@@ -8,7 +8,7 @@
  */
 
 import { logger } from '../shared/defaults.js';
-import { formatTimestamp } from '../shared/timestamp-parser.js';
+import { curateEntries, formatTimestamp } from '../shared/timestamp-parser.js';
 
 const TICK_INTERVAL_MS = 150;
 const SEEK_WINDOW_BACK_SEC = 1.5;
@@ -41,6 +41,7 @@ export class SyncEngine {
     this.pendingQueue = [];
 
     this.lastEffectiveTime = this.getEffectiveTime();
+    this.lastShownVideoSec = null;
     this.tickTimerId = null;
     this.destroyed = false;
     this.isAdShowing = false;
@@ -121,10 +122,18 @@ export class SyncEngine {
       prev.minLikes !== nextSettings.minLikes ||
       prev.minTextLength !== nextSettings.minTextLength ||
       prev.maxTextLength !== nextSettings.maxTextLength ||
+      prev.filterEmptyTimestamps !== nextSettings.filterEmptyTimestamps ||
+      prev.minCommentChars !== nextSettings.minCommentChars ||
+      prev.filterBookmarkComments !== nextSettings.filterBookmarkComments ||
+      prev.topCommentsLimit !== nextSettings.topCommentsLimit ||
+      prev.alwaysIncludeCreatorAndPinned !== nextSettings.alwaysIncludeCreatorAndPinned ||
       JSON.stringify(prev.blockedChannels) !== JSON.stringify(nextSettings.blockedChannels);
 
     if (filterChanged) {
       this._rebuildFilteredEntries();
+      if (prev.topCommentsLimit !== nextSettings.topCommentsLimit) {
+        this.pendingQueue = [];
+      }
     }
 
     this._handlePlayStateChange();
@@ -141,6 +150,7 @@ export class SyncEngine {
     this._rebuildFilteredEntries();
     this.dispatchedIds.clear();
     this.pendingQueue = [];
+    this.lastShownVideoSec = null;
     this.lastEffectiveTime = this.getEffectiveTime();
 
     // Immediately show any matching comments near the current playhead on initial load.
@@ -181,30 +191,13 @@ export class SyncEngine {
    * Filters and sorts entries according to user preferences.
    */
   _rebuildFilteredEntries() {
-    const minLikes = Number(this.settings.minLikes) || 0;
-    const minLen = Number(this.settings.minTextLength) || 0;
-    const maxLen = Number(this.settings.maxTextLength) || 0;
-    const blocked = new Set(
-      (this.settings.blockedChannels || []).map((c) => String(c).trim().toLowerCase()).filter(Boolean)
+    const { validEntries, overlayEntries, filteredNoiseCount } = curateEntries(
+      this.rawEntries,
+      this.settings
     );
-
-    this.filteredEntries = this.rawEntries
-      .filter((entry) => {
-        if (!entry) return false;
-        if (entry.likes < minLikes) return false;
-        const len = (entry.text || '').length;
-        if (len < minLen) return false;
-        if (maxLen > 0 && len > maxLen) return false;
-        if (blocked.size > 0) {
-          const authorLower = (entry.author || '').toLowerCase();
-          const channelLower = (entry.authorChannelId || '').toLowerCase();
-          if (blocked.has(authorLower) || (channelLower && blocked.has(channelLower))) {
-            return false;
-          }
-        }
-        return true;
-      })
-      .sort((a, b) => a.timestampSec - b.timestampSec || b.likes - a.likes);
+    this.validEntries = validEntries;
+    this.filteredEntries = overlayEntries;
+    this.filteredNoiseCount = filteredNoiseCount;
   }
 
   /**
@@ -324,6 +317,7 @@ export class SyncEngine {
     this._syncAdState();
     const now = this.getEffectiveTime();
     this.lastEffectiveTime = now;
+    this.lastShownVideoSec = null;
     this.dispatchedIds.clear();
     this.pendingQueue = [];
     this.overlayUI?.clearActive();
@@ -409,18 +403,30 @@ export class SyncEngine {
       (entry) => now - entry.timestampSec <= 10
     );
 
+    const cooldownSec = Math.max(0, Number(this.settings.minOverlayCooldownSec) || 0);
     const maxSlots =
       this.settings.displayMode === 'pill' || this.settings.displayMode === 'spotlight'
         ? 1
         : Math.max(1, Number(this.settings.maxSimultaneous) || 3);
 
     while (this.pendingQueue.length > 0 && this.overlayUI.getActiveCount() < maxSlots) {
+      if (cooldownSec > 0 && this.lastShownVideoSec !== null && (now - this.lastShownVideoSec) < cooldownSec) {
+        break;
+      }
+
       const next = this.pendingQueue.shift();
       const durationMs = this.computeDurationMs(next);
       const isHype = next.likes >= (Number(this.settings.hypeLikeThreshold) || 50);
 
       logger.debug('sync', `Show [${next.timestampFormatted}] ${next.author}: ${next.text}`);
       this.overlayUI.showEntry(next, durationMs, { isHype, isDemo: false });
+      this.lastShownVideoSec = now;
+
+      if (cooldownSec > 0) {
+        // Drop remaining same-scene candidates so they don't pile up once cooldown ends.
+        this.pendingQueue = this.pendingQueue.filter((e) => e.timestampSec >= now + cooldownSec);
+        break;
+      }
     }
   }
 

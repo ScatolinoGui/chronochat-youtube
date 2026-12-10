@@ -442,6 +442,35 @@ input[type="checkbox"] {
   color: var(--cc-accent);
 }
 
+.num-compact {
+  width: 90px;
+  text-align: center;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-weight: 700;
+}
+
+.preset-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.preset-chip {
+  border: 1px solid var(--cc-border);
+  background: var(--cc-surface-2);
+  color: var(--cc-text);
+  border-radius: 999px;
+  padding: 5px 11px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.preset-chip.active {
+  border-color: var(--cc-accent);
+  background: rgba(255, 59, 92, 0.18);
+}
+
 .muted-list {
   list-style: none;
   display: flex;

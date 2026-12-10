@@ -18,6 +18,11 @@ export const LIMITS = Object.freeze({
   MAX_FONT_SIZE: 28,
   MIN_SIMULTANEOUS: 1,
   MAX_SIMULTANEOUS: 10,
+  MIN_COMMENT_CHARS: 0,
+  MAX_COMMENT_CHARS: 30,
+  MIN_COOLDOWN_SEC: 0,
+  MAX_COOLDOWN_SEC: 120,
+  MAX_TOP_COMMENTS_LIMIT: 10000,
   CACHE_MAX_VIDEOS: 15,
   IDB_MAX_VIDEOS: 25,
   IDB_TTL_MS: 24 * 60 * 60 * 1000
@@ -183,10 +188,18 @@ export const DEFAULT_SETTINGS = Object.freeze({
   hoverToFreeze: true,
   clickAction: 'scroll-to-comment', // 'scroll-to-comment' | 'expand' | 'none'
 
-  // Filters & anti-spoiler
+  // Filters, curation & anti-spoiler
   maxCommentsToFetch: 400, // 200 | 400 | 1000 | 2000 | 5000 | 0 (unlimited)
   sortOrder: 'top', // 'top' | 'newest'
   includeReplies: false, // experimental: fetch reply threads for timestamps
+  filterEmptyTimestamps: true,
+  minCommentChars: 3, // 0..30 real chars besides timestamp
+  filterBookmarkComments: true,
+  stripLeadingTimestamp: true,
+  topCommentsLimit: 0, // 0 = All, or Top N (e.g. 15, 25, 30, 50, 100, 200)
+  alwaysIncludeCreatorAndPinned: true,
+  minOverlayCooldownSec: 0, // 0..120 seconds between overlay cards
+  applyTopLimitToHeatmapAndRadar: false,
   minLikes: 0,
   minTextLength: 2,
   maxTextLength: 500,

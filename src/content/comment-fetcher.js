@@ -739,6 +739,7 @@ function buildTimestampEntries(comments, videoDuration) {
         authorChannelId: comment.authorChannelId,
         avatarUrl: comment.avatarUrl,
         text: ts.contextText,
+        lineText: ts.lineText,
         fullText: comment.text,
         timestampSec: ts.timestampSec,
         timestampFormatted: ts.timestampFormatted,

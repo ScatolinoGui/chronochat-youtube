@@ -165,6 +165,19 @@
         <span id="label-mute-channel">Desativar neste Canal</span>
         <input type="checkbox" id="toggle-mute-channel">
       </label>
+
+      <div class="top-limit-block">
+        <div class="top-limit-head">
+          <span id="label-top-limit" class="card-label">Limite no vídeo (Top X)</span>
+          <input type="number" id="input-top-limit" class="top-limit-input" min="0" max="10000" step="5" value="0">
+        </div>
+        <div class="top-chips" id="top-chips">
+          <button type="button" class="top-chip" data-top="0" id="chip-top-all">Todos</button>
+          <button type="button" class="top-chip" data-top="25">Top 25</button>
+          <button type="button" class="top-chip" data-top="50">Top 50</button>
+          <button type="button" class="top-chip" data-top="100">Top 100</button>
+        </div>
+      </div>
     </section>
 
     <!-- Footer -->

@@ -2,6 +2,21 @@
 
 All notable changes to **ChronoChat for YouTube** are documented in this file.
 
+## [1.1.0] — 2026-12-09
+
+### Added
+- **Anti-Noise & Anti-Bookmark Comment Filters:**
+  - Automatically discards timestamp-only comments (`47:29`, `1:12:04 -`) with fewer than `minCommentChars` real characters (configurable `0–30`, default `3`) across overlay, Hype Heatmap, and Radar Drawer.
+  - Automatically filters short personal bookmark comments in PT-BR and EN (e.g., `"parei aqui"`, `"salvo"`, `"marcado"`, `"stopped here"`, `"saved"`, `"checkpoint"`) so they do not clutter playback or skew hype curves.
+  - Strips redundant leading timestamps matching the card badge (`47:29 - melhor cena` -> `melhor cena`) when rendering overlay cards (`stripLeadingTimestamp`, enabled by default).
+- **Configurable Top X Curation & Cooldown:**
+  - Added `topCommentsLimit` (`0` = All, or Top N) to display only the highest-ranked timestamps during playback (sorted chronologically for `O(log n)` binary search), with configurable priority boost for pinned and creator-hearted comments (`alwaysIncludeCreatorAndPinned`).
+  - Added optional `applyTopLimitToHeatmapAndRadar` toggle so Heatmap and Radar can either retain all valid timestamps (default) or mirror the Top X selection.
+  - Added `minOverlayCooldownSec` (`0–120s`) to space overlay bubbles across scenes (automatically reset on manual seek).
+- **Popup & Options Curation Controls:**
+  - Added live **Top X** quick chips (`All`, `Top 25`, `Top 50`, `Top 100`) + custom numeric input in the popup, along with transparent filtered/displayed counts in the status bar.
+  - Added dedicated **Top X Curation** and **Anti-Noise & Text Cleanup** controls in **Options → Filters** with full PT-BR / EN localization.
+
 ## [1.0.0] — 2026-12-09
 
 ### Added

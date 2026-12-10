@@ -464,6 +464,61 @@ body {
   pointer-events: none;
 }
 
+/* Top X Curation Quick Bar */
+.top-limit-block {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 7px;
+  border-top: 1px solid var(--cc-border);
+}
+
+.top-limit-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.top-limit-input {
+  width: 72px;
+  background: var(--cc-bg);
+  color: var(--cc-text);
+  border: 1px solid var(--cc-border);
+  border-radius: 6px;
+  padding: 3px 6px;
+  font-size: 11.5px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-weight: 700;
+  text-align: center;
+  outline: none;
+}
+.top-limit-input:focus {
+  border-color: var(--cc-accent);
+}
+
+.top-chips {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 5px;
+}
+
+.top-chip {
+  border: 1px solid var(--cc-border);
+  background: var(--cc-surface-2);
+  color: var(--cc-text);
+  border-radius: 7px;
+  padding: 4px 4px;
+  font-size: 10.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+.top-chip.active {
+  border-color: var(--cc-accent);
+  background: rgba(255, 59, 92, 0.18);
+  color: #ffffff;
+}
+
 /* Footer */
 .popup-footer {
   display: flex;

@@ -312,6 +312,39 @@
           </div>
 
           <div class="card">
+            <h2 class="card-title" data-i18n="curationTitle">Curadoria &amp; Limite no Vídeo (Top X)</h2>
+            <div class="field-row">
+              <label for="opt-top-limit" data-i18n="topCommentsLimitLabel">Somente Top X comentários no vídeo (0 = Todos)</label>
+              <input type="number" id="opt-top-limit" min="0" max="10000" step="5" class="num-compact">
+            </div>
+            <div class="preset-chips" id="opt-top-presets">
+              <button type="button" class="preset-chip" data-top="0" data-i18n="topLimitAllChip">Todos</button>
+              <button type="button" class="preset-chip" data-top="15">Top 15</button>
+              <button type="button" class="preset-chip" data-top="30">Top 30</button>
+              <button type="button" class="preset-chip" data-top="50">Top 50</button>
+              <button type="button" class="preset-chip" data-top="100">Top 100</button>
+              <button type="button" class="preset-chip" data-top="200">Top 200</button>
+            </div>
+            <label class="toggle-row"><span data-i18n="alwaysIncludeCreatorLabel">Sempre priorizar fixados e ❤️ do criador</span><input type="checkbox" id="opt-always-creator"></label>
+            <label class="toggle-row"><span data-i18n="applyTopHeatmapRadarLabel">Aplicar limite Top X também ao Heatmap e Radar</span><input type="checkbox" id="opt-apply-top-hm"></label>
+            <div class="slider-row">
+              <div class="slider-head"><label for="opt-cooldown-sec" data-i18n="minOverlayCooldownLabel">Intervalo mínimo entre balões (cooldown)</label><span id="val-cooldown-sec" class="val-pill">0s</span></div>
+              <input type="range" id="opt-cooldown-sec" min="0" max="120" step="2">
+            </div>
+          </div>
+
+          <div class="card">
+            <h2 class="card-title" data-i18n="qualityFiltersTitle">Filtros Anti-Ruído &amp; Limpeza de Texto</h2>
+            <label class="toggle-row"><span data-i18n="filterEmptyTimestampsLabel">Ignorar timestamps vazios</span><input type="checkbox" id="opt-filter-empty"></label>
+            <div class="slider-row">
+              <div class="slider-head"><label for="opt-min-chars" data-i18n="minCommentCharsLabel">Caracteres úteis mínimos além do tempo</label><span id="val-min-chars" class="val-pill">3</span></div>
+              <input type="range" id="opt-min-chars" min="0" max="30" step="1">
+            </div>
+            <label class="toggle-row"><span data-i18n="filterBookmarkCommentsLabel">Ignorar marcações pessoais</span><input type="checkbox" id="opt-filter-bookmarks"></label>
+            <label class="toggle-row"><span data-i18n="stripLeadingTimestampLabel">Remover timestamp repetido do início do texto</span><input type="checkbox" id="opt-strip-leading-ts"></label>
+          </div>
+
+          <div class="card">
             <h2 class="card-title" data-i18n="antiSpoilerTitle">Proteção Anti-Spoiler</h2>
             <label class="toggle-row"><span data-i18n="spoilerBlurToggle">Anti-Spoiler global</span><input type="checkbox" id="opt-spoiler-blur"></label>
             <div class="tag-input-row">

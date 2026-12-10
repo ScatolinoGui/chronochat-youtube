@@ -44,6 +44,10 @@ const els = {
   rowMuteChannel: document.getElementById('row-mute-channel'),
   labelMuteChannel: document.getElementById('label-mute-channel'),
   toggleMuteChannel: document.getElementById('toggle-mute-channel'),
+  labelTopLimit: document.getElementById('label-top-limit'),
+  inputTopLimit: document.getElementById('input-top-limit'),
+  topChips: Array.from(document.querySelectorAll('.top-chip')),
+  chipTopAll: document.getElementById('chip-top-all'),
   btnOptions: document.getElementById('btn-options'),
   githubLink: document.getElementById('github-link')
 };
@@ -87,6 +91,8 @@ function applyLabels(lang) {
   els.labelMuteChannel.textContent = activeChannelName
     ? `${t('muteChannelToggle', {}, lang)} (${activeChannelName})`
     : t('muteChannelToggle', {}, lang);
+  els.labelTopLimit.textContent = t('topLimitPopupLabel', {}, lang);
+  els.chipTopAll.textContent = t('topLimitAllChip', {}, lang);
   els.btnOptions.textContent = t('openOptionsBtn', {}, lang);
   els.githubLink.textContent = t('githubLinkText', {}, lang);
 }
@@ -123,6 +129,12 @@ function syncControlsFromSettings(s) {
 
   els.toggleHeatmap.checked = Boolean(s.heatmapEnabled && s.timelineStyle !== 'disabled');
   els.toggleSpoiler.checked = Boolean(s.spoilerBlurEnabled);
+
+  const topLimit = Number(s.topCommentsLimit) || 0;
+  els.inputTopLimit.value = String(topLimit);
+  for (const chip of els.topChips) {
+    chip.classList.toggle('active', Number(chip.dataset.top) === topLimit);
+  }
 }
 
 function renderStatus(status) {
@@ -161,7 +173,14 @@ function renderStatus(status) {
   }
 
   const fetched = status.fetchedComments || 0;
-  const timestamps = status.timestampEntriesCount || 0;
+  const validTs = status.validTimestampsCount ?? status.timestampEntriesCount ?? 0;
+  const shownTs = status.displayedTimestampsCount ?? validTs;
+  const topLimit = Number(status.topCommentsLimit ?? currentSettings?.topCommentsLimit ?? 0);
+  const filteredNoise = status.filteredNoiseCount || 0;
+
+  els.statusText.title = filteredNoise > 0
+    ? t('statusFilteredNoiseHint', { filtered: filteredNoise }, lang)
+    : '';
 
   if (status.phase === 'muted' || status.channelMuted) {
     els.statusText.textContent = t('statusMutedChannel', { channel: activeChannelName || '—' }, lang);
@@ -170,15 +189,19 @@ function renderStatus(status) {
   } else if (status.phase === 'error') {
     els.statusText.textContent = t('statusError', { reason: status.reason || 'Error' }, lang);
   } else if (status.phase === 'fallback') {
-    els.statusText.textContent = t('statusFallbackDom', { timestamps }, lang);
+    els.statusText.textContent = t('statusFallbackDom', { timestamps: validTs }, lang);
   } else if (status.phase === 'retrying') {
     els.statusText.textContent = t('statusRetrying', { waitSec: status.waitSec || 2, fetched }, lang);
   } else if (status.phase === 'stopped') {
-    els.statusText.textContent = t('statusStopped', { fetched, timestamps }, lang);
+    els.statusText.textContent = t('statusStopped', { fetched, timestamps: validTs }, lang);
   } else if (status.phase === 'ready') {
-    els.statusText.textContent = t('statusReady', { fetched, timestamps }, lang);
+    if (topLimit > 0 && validTs > shownTs) {
+      els.statusText.textContent = t('statusReadyTop', { fetched, shown: shownTs, valid: validTs }, lang);
+    } else {
+      els.statusText.textContent = t('statusReady', { fetched, timestamps: validTs }, lang);
+    }
   } else {
-    els.statusText.textContent = t('statusLoading', { fetched, timestamps }, lang);
+    els.statusText.textContent = t('statusLoading', { fetched, timestamps: validTs }, lang);
   }
 
   const isFetching = Boolean(status.isFetching);
@@ -308,6 +331,24 @@ async function init() {
       filtered.push(activeChannelName);
     }
     currentSettings = await saveSettings({ blockedChannels: filtered });
+    setTimeout(refreshTabStatus, 180);
+  });
+
+  for (const chip of els.topChips) {
+    chip.addEventListener('click', async () => {
+      const val = Number.parseInt(chip.dataset.top || '0', 10);
+      currentSettings = await saveSettings({ topCommentsLimit: val });
+      syncControlsFromSettings(currentSettings);
+      setTimeout(refreshTabStatus, 140);
+    });
+  }
+
+  els.inputTopLimit.addEventListener('input', () => {
+    const val = Math.max(0, Number.parseInt(els.inputTopLimit.value, 10) || 0);
+    for (const chip of els.topChips) {
+      chip.classList.toggle('active', Number(chip.dataset.top) === val);
+    }
+    debouncedSave({ topCommentsLimit: val });
     setTimeout(refreshTabStatus, 180);
   });
 

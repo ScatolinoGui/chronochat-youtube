@@ -94,6 +94,28 @@ export function mergeWithDefaults(raw) {
     base.maxSimultaneous
   );
 
+  // Quality filters & Top X curation normalization
+  merged.filterEmptyTimestamps = merged.filterEmptyTimestamps !== false;
+  merged.minCommentChars = Math.round(
+    clampNumber(merged.minCommentChars, LIMITS.MIN_COMMENT_CHARS, LIMITS.MAX_COMMENT_CHARS, base.minCommentChars)
+  );
+  merged.filterBookmarkComments = merged.filterBookmarkComments !== false;
+  merged.stripLeadingTimestamp = merged.stripLeadingTimestamp !== false;
+
+  const rawTopLimit = Number(merged.topCommentsLimit);
+  if (!Number.isFinite(rawTopLimit) || rawTopLimit <= 0) {
+    merged.topCommentsLimit = 0;
+  } else {
+    merged.topCommentsLimit = Math.round(
+      clampNumber(rawTopLimit, 1, LIMITS.MAX_TOP_COMMENTS_LIMIT, 0)
+    );
+  }
+  merged.alwaysIncludeCreatorAndPinned = merged.alwaysIncludeCreatorAndPinned !== false;
+  merged.minOverlayCooldownSec = Math.round(
+    clampNumber(merged.minOverlayCooldownSec, LIMITS.MIN_COOLDOWN_SEC, LIMITS.MAX_COOLDOWN_SEC, base.minOverlayCooldownSec)
+  );
+  merged.applyTopLimitToHeatmapAndRadar = Boolean(merged.applyTopLimitToHeatmapAndRadar);
+
   // Clean timeline settings normalization & backwards compatibility
   if (raw.timelineStyle === undefined && raw.heatmapEnabled === false) {
     merged.timelineStyle = 'disabled';

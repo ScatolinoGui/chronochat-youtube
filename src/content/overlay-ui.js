@@ -11,7 +11,7 @@
 
 import { logger } from '../shared/defaults.js';
 import { t } from '../shared/i18n.js';
-import { sanitizeHttpsUrl } from '../shared/timestamp-parser.js';
+import { sanitizeHttpsUrl, stripLeadingRedundantTimestamp } from '../shared/timestamp-parser.js';
 
 const ROOT_ID = 'chronochat-root';
 const DANMAKU_LANE_HEIGHT = 44;
@@ -958,7 +958,10 @@ export class OverlayUI {
 
     const textEl = document.createElement('p');
     textEl.className = 'cc-text';
-    textEl.textContent = entry.text || '';
+    const rawDisplay = s.stripLeadingTimestamp !== false
+      ? stripLeadingRedundantTimestamp(entry.text || '', entry.timestampSec)
+      : (entry.lineText || entry.text || '');
+    textEl.textContent = rawDisplay;
     bodyWrap.appendChild(textEl);
 
     if (this._isSpoiler(entry)) {
@@ -1053,7 +1056,9 @@ export class OverlayUI {
     }
     const textSpan = document.createElement('span');
     textSpan.className = 'cc-danmaku-text';
-    textSpan.textContent = entry.text || '';
+    textSpan.textContent = this.settings.stripLeadingTimestamp !== false
+      ? stripLeadingRedundantTimestamp(entry.text || '', entry.timestampSec)
+      : (entry.lineText || entry.text || '');
     itemEl.appendChild(textSpan);
 
     if (this.settings.showLikes && entry.likes > 0) {

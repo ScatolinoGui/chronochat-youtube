@@ -33,7 +33,7 @@
   const { logger } = defaultsMod;
   const { getSettings, saveSettings, onSettingsChanged } = storageMod;
   const { t } = i18nMod;
-  const { filterEntriesByDuration, formatTimestamp } = parserMod;
+  const { curateEntries, filterEntriesByDuration, formatTimestamp } = parserMod;
   const {
     fetchTimestampedComments,
     resumeTimestampedComments,
@@ -74,6 +74,9 @@
     hasMore: false,
     fetchedComments: 0,
     timestampEntriesCount: 0,
+    validTimestampsCount: 0,
+    displayedTimestampsCount: 0,
+    filteredNoiseCount: 0,
     maxComments: settings.maxCommentsToFetch,
     youtubeTotalCount: null,
     youtubeTotalText: null,
@@ -345,6 +348,9 @@
     sessionState.hasMore = false;
     sessionState.fetchedComments = 0;
     sessionState.timestampEntriesCount = 0;
+    sessionState.validTimestampsCount = 0;
+    sessionState.displayedTimestampsCount = 0;
+    sessionState.filteredNoiseCount = 0;
     sessionState.youtubeTotalCount = null;
     sessionState.youtubeTotalText = null;
     sessionState.waitSec = null;
@@ -353,6 +359,24 @@
     sessionState.fromCache = false;
     sessionState.reason = null;
     sessionState.entries = [];
+  }
+
+  /**
+   * Re-applies anti-noise filters and Top X curation to Heatmap, Radar, and session counters.
+   */
+  function syncCuratedVisuals() {
+    const { validEntries, overlayEntries, filteredNoiseCount } = curateEntries(
+      sessionState.entries,
+      settings
+    );
+    sessionState.validTimestampsCount = validEntries.length;
+    sessionState.displayedTimestampsCount = overlayEntries.length;
+    sessionState.filteredNoiseCount = filteredNoiseCount;
+    sessionState.timestampEntriesCount = validEntries.length;
+
+    const targetEntries = settings.applyTopLimitToHeatmapAndRadar ? overlayEntries : validEntries;
+    timelineHeatmap?.setEntries(targetEntries);
+    radarDrawer?.setEntries(targetEntries);
   }
 
   /**
@@ -369,11 +393,9 @@
 
     sessionState.entries.push(...uniqueToAdd);
     sessionState.entries.sort((a, b) => a.timestampSec - b.timestampSec || b.likes - a.likes);
-    sessionState.timestampEntriesCount = sessionState.entries.length;
 
     syncEngine?.addEntries(uniqueToAdd);
-    timelineHeatmap?.setEntries(sessionState.entries);
-    radarDrawer?.setEntries(sessionState.entries);
+    syncCuratedVisuals();
   }
 
   /**
@@ -437,7 +459,6 @@
 
       sessionState.entries = validEntries;
       sessionState.fetchedComments = result.fetchedComments;
-      sessionState.timestampEntriesCount = validEntries.length;
       sessionState.commentsDisabled = result.commentsDisabled;
       sessionState.usedFallback = result.usedFallback;
       sessionState.fromCache = result.fromCache;
@@ -451,8 +472,10 @@
       if (countChanged) {
         syncEngine?.setEntries(validEntries);
       }
-      timelineHeatmap?.setEntries(validEntries);
-      radarDrawer?.setEntries(validEntries);
+      syncCuratedVisuals();
+      if (settings.debugMode && sessionState.filteredNoiseCount > 0) {
+        logger.debug('filter', `Filtered out ${sessionState.filteredNoiseCount} empty/bookmark timestamp comments.`);
+      }
 
       if (result.commentsDisabled) {
         logger.info('session', t('statusCommentsDisabled', {}, settings.language));
@@ -580,8 +603,7 @@
           `Duration resolved (${Math.round(knownDuration)}s); pruned ${before - sessionState.entries.length} out-of-range timestamps.`
         );
       }
-      timelineHeatmap?.setEntries(sessionState.entries);
-      radarDrawer?.setEntries(sessionState.entries);
+      syncCuratedVisuals();
     };
     videoEl.addEventListener('loadedmetadata', onDurationAvailable, { signal: sessionSignal });
     videoEl.addEventListener('durationchange', onDurationAvailable, { signal: sessionSignal });
@@ -754,6 +776,7 @@
 
     overlayUI?.updateSettings(settings);
     syncEngine?.updateSettings(settings);
+    syncCuratedVisuals();
     timelineHeatmap?.updateSettings(settings);
     radarDrawer?.updateSettings(settings);
   });
@@ -765,6 +788,7 @@
       const channelName = getCurrentChannelName();
       sendResponse({
         ...sessionState,
+        topCommentsLimit: settings.topCommentsLimit,
         channelName,
         channelMuted: isChannelMuted(channelName, settings),
         entries: undefined,

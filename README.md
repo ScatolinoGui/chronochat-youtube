@@ -45,6 +45,8 @@ Watching a 4-hour podcast, recorded livestream, music concert, or lecture on You
   - Injects a theme-aware **`⏱️ Insert H:MM:SS`** button inside YouTube's comment box (`ytd-commentbox`) to stamp the current playback time at your cursor.
 - **Resumable Large-Video Engine (4h–5h+, 9,000+ Comments)**
   - Configurable auto-load limit (`200`, `400`, `1000`, `2000`, `5000`, or `Unlimited`), `Top` / `Newest` sorting, optional experimental reply-thread fetching, **Load +500 / Load all / Stop** controls, HTTP `429` exponential backoff (`2s / 4s / 8s`), and 24-hour **IndexedDB** persistent cache.
+- **Anti-Noise Filters & Top X Curation**
+  - Automatically filters empty timestamps (`"47:29"`), personal bookmark comments (`"parei aqui"`, `"saved"`, `"checkpoint"`), and redundant leading timestamps from overlay cards; supports **Top X** curation mode (prioritizing top-liked, pinned, and creator-hearted comments) plus configurable minimum cooldown between bubbles.
 - **Extreme Customization & Live Preview**
   - Interactive **3x3 grid** + **Free Drag & Drop** (persisted as player-relative `%` for normal, theater, and fullscreen).
   - **6 built-in themes** (`Glass Dark`, `YouTube Native`, `Cyber Neon`, `Minimal`, `RPG Dark`, `High Contrast`) + full `Custom` editor with real-time mini-player preview.

@@ -74,6 +74,17 @@ const els = {
   minLikes: document.getElementById('opt-min-likes'),
   minLen: document.getElementById('opt-min-len'),
   maxLen: document.getElementById('opt-max-len'),
+  topLimit: document.getElementById('opt-top-limit'),
+  topPresets: Array.from(document.querySelectorAll('#opt-top-presets .preset-chip')),
+  alwaysCreator: document.getElementById('opt-always-creator'),
+  applyTopHm: document.getElementById('opt-apply-top-hm'),
+  cooldownSec: document.getElementById('opt-cooldown-sec'),
+  valCooldownSec: document.getElementById('val-cooldown-sec'),
+  filterEmpty: document.getElementById('opt-filter-empty'),
+  minChars: document.getElementById('opt-min-chars'),
+  valMinChars: document.getElementById('val-min-chars'),
+  filterBookmarks: document.getElementById('opt-filter-bookmarks'),
+  stripLeadingTs: document.getElementById('opt-strip-leading-ts'),
   spoilerBlur: document.getElementById('opt-spoiler-blur'),
   inputSpoilerTag: document.getElementById('input-spoiler-tag'),
   btnAddSpoiler: document.getElementById('btn-add-spoiler'),
@@ -345,6 +356,20 @@ function populateAllControls(s) {
   els.minLikes.value = String(s.minLikes ?? 0);
   els.minLen.value = String(s.minTextLength ?? 2);
   els.maxLen.value = String(s.maxTextLength ?? 500);
+  const topVal = Number(s.topCommentsLimit) || 0;
+  els.topLimit.value = String(topVal);
+  for (const btn of els.topPresets) {
+    btn.classList.toggle('active', Number(btn.dataset.top) === topVal);
+  }
+  els.alwaysCreator.checked = s.alwaysIncludeCreatorAndPinned !== false;
+  els.applyTopHm.checked = Boolean(s.applyTopLimitToHeatmapAndRadar);
+  els.cooldownSec.value = String(s.minOverlayCooldownSec ?? 0);
+  els.valCooldownSec.textContent = `${els.cooldownSec.value}s`;
+  els.filterEmpty.checked = s.filterEmptyTimestamps !== false;
+  els.minChars.value = String(s.minCommentChars ?? 3);
+  els.valMinChars.textContent = String(els.minChars.value);
+  els.filterBookmarks.checked = s.filterBookmarkComments !== false;
+  els.stripLeadingTs.checked = s.stripLeadingTimestamp !== false;
   els.spoilerBlur.checked = Boolean(s.spoilerBlurEnabled);
 
   renderTagList(els.spoilerTagsList, s.spoilerKeywords || [], async (tag) => {
@@ -412,6 +437,12 @@ function updateLivePreview(s) {
 
   els.mockText.style.webkitLineClamp = String(Number(s.maxLines) || 4);
   els.mockText.classList.toggle('blurred', Boolean(s.spoilerBlurEnabled));
+  const basePreview =
+    s.language === 'en'
+      ? 'This podcast moment was insane! The turning point at 1:23:45 changed the whole episode.'
+      : 'Esse momento do podcast foi absurdo! A virada na conversa aos 1:23:45 mudou tudo no episódio inteiro.';
+  els.mockText.textContent =
+    s.stripLeadingTimestamp !== false ? basePreview : `01:23:45 - ${basePreview}`;
 
   // Position mock stage alignment based on positionPreset
   const st = els.mockStage.style;
@@ -614,6 +645,28 @@ function bindEvents() {
   els.minLikes.addEventListener('change', () => applyAndSave({ minLikes: Math.max(0, Number(els.minLikes.value) || 0) }));
   els.minLen.addEventListener('change', () => applyAndSave({ minTextLength: Math.max(0, Number(els.minLen.value) || 0) }));
   els.maxLen.addEventListener('change', () => applyAndSave({ maxTextLength: Math.max(0, Number(els.maxLen.value) || 0) }));
+
+  for (const btn of els.topPresets) {
+    btn.addEventListener('click', async () => {
+      const val = Number.parseInt(btn.dataset.top || '0', 10);
+      await applyAndSave({ topCommentsLimit: val });
+      populateAllControls(currentSettings);
+    });
+  }
+  els.topLimit.addEventListener('input', () => {
+    const val = Math.max(0, Number.parseInt(els.topLimit.value, 10) || 0);
+    for (const btn of els.topPresets) {
+      btn.classList.toggle('active', Number(btn.dataset.top) === val);
+    }
+    debouncedSave({ topCommentsLimit: val });
+  });
+  bindCheck(els.alwaysCreator, 'alwaysIncludeCreatorAndPinned');
+  bindCheck(els.applyTopHm, 'applyTopLimitToHeatmapAndRadar');
+  bindSimpleRange(els.cooldownSec, els.valCooldownSec, 'minOverlayCooldownSec', (v) => v, 's');
+  bindCheck(els.filterEmpty, 'filterEmptyTimestamps');
+  bindSimpleRange(els.minChars, els.valMinChars, 'minCommentChars', (v) => v, '');
+  bindCheck(els.filterBookmarks, 'filterBookmarkComments');
+  bindCheck(els.stripLeadingTs, 'stripLeadingTimestamp');
   bindCheck(els.spoilerBlur, 'spoilerBlurEnabled');
 
   const addSpoilerTag = async () => {
